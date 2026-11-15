@@ -3,4 +3,8 @@
 *.xcodeproj
 xcuserdata/
 DerivedData/
+build/
+*.xcarchive
+*.dSYM
+*.dSYM.zip
 .swiftpm/
