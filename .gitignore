@@ -1,6 +1,6 @@
+# Codex project-profile: language=Swift,JavaScript; framework=AppKit,SwiftUI; toolchain=SwiftPM,swiftc
 .build/
 .DS_Store
-*.xcodeproj
 xcuserdata/
 DerivedData/
 build/
