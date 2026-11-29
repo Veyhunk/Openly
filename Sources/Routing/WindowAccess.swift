@@ -26,8 +26,11 @@ struct AppWindow: Identifiable {
                 error = AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value)
                 OpenlyLog.windows.info("AX windows retry appID=\(appID, privacy: .public) pid=\(running.processIdentifier, privacy: .public) error=\(error.rawValue, privacy: .public)")
             }
-            guard error == .success, let windows = value as? [AXUIElement] else { continue }
-            OpenlyLog.windows.info("AX windows attribute returned appID=\(appID, privacy: .public) pid=\(running.processIdentifier, privacy: .public) count=\(windows.count, privacy: .public)")
+            let listed = error == .success ? (value as? [AXUIElement] ?? []) : []
+            OpenlyLog.windows.info("AX windows attribute returned appID=\(appID, privacy: .public) pid=\(running.processIdentifier, privacy: .public) count=\(listed.count, privacy: .public)")
+            let windows = listed.isEmpty
+                ? fallbackWindows(for: app, appID: appID, pid: running.processIdentifier)
+                : listed
             for window in windows {
                 var title: CFTypeRef?, subrole: CFTypeRef?
                 // kAXWindowsAttribute is already defined by Apple as the
@@ -52,6 +55,58 @@ struct AppWindow: Identifiable {
         OpenlyLog.windows.info("AX query result appID=\(appID, privacy: .public) count=\(result.count, privacy: .public) titles=\(result.map(\.title).joined(separator: " | "), privacy: .public)")
         return result
     }
+    private static func fallbackWindows(for app: AXUIElement, appID: String, pid: pid_t) -> [AXUIElement] {
+        var result: [AXUIElement] = []
+        for attribute in [kAXFocusedWindowAttribute, kAXMainWindowAttribute] {
+            var value: CFTypeRef?
+            let status = AXUIElementCopyAttributeValue(app, attribute as CFString, &value)
+            OpenlyLog.windows.info("AX fallback appID=\(appID, privacy: .public) pid=\(pid, privacy: .public) attribute=\(attribute, privacy: .public) status=\(status.rawValue, privacy: .public)")
+            if status == .success, let value, CFGetTypeID(value) == AXUIElementGetTypeID() {
+                appendWindow(unsafeDowncast(value, to: AXUIElement.self), to: &result)
+            }
+        }
+        var children: CFTypeRef?
+        let status = AXUIElementCopyAttributeValue(app, kAXChildrenAttribute as CFString, &children)
+        if let elements = children as? [AXUIElement] {
+            for element in elements { appendWindow(element, to: &result) }
+        }
+        OpenlyLog.windows.info("AX fallbacks completed appID=\(appID, privacy: .public) pid=\(pid, privacy: .public) childrenStatus=\(status.rawValue, privacy: .public) windows=\(result.count, privacy: .public)")
+        return result
+    }
+
+    private static func appendWindow(_ candidate: AXUIElement, to result: inout [AXUIElement]) {
+        guard !result.contains(where: { CFEqual($0, candidate) }) else { return }
+        var role: CFTypeRef?
+        if AXUIElementCopyAttributeValue(candidate, kAXRoleAttribute as CFString, &role) == .success,
+           role as? String == kAXWindowRole {
+            result.append(candidate)
+        }
+    }
+
+    static func retryEditorWindows(appID: String) async -> [AppWindow] {
+        guard trusted else { return [] }
+        let attribute = "AXManualAccessibility" as CFString
+        var enabled: [AXUIElement] = []
+        for running in NSRunningApplication.runningApplications(withBundleIdentifier: appID) {
+            let app = AXUIElementCreateApplication(running.processIdentifier)
+            AXUIElementSetMessagingTimeout(app, 0.3)
+            var original: CFTypeRef?
+            let read = AXUIElementCopyAttributeValue(app, attribute, &original)
+            guard read == .success, let original, CFEqual(original, kCFBooleanFalse) else {
+                OpenlyLog.windows.info("Editor accessibility retry appID=\(appID, privacy: .public) pid=\(running.processIdentifier, privacy: .public) readStatus=\(read.rawValue, privacy: .public) changed=false")
+                continue
+            }
+            let written = AXUIElementSetAttributeValue(app, attribute, kCFBooleanTrue)
+            OpenlyLog.windows.info("Editor accessibility retry appID=\(appID, privacy: .public) pid=\(running.processIdentifier, privacy: .public) writeStatus=\(written.rawValue, privacy: .public)")
+            if written == .success { enabled.append(app) }
+        }
+        defer {
+            for app in enabled { AXUIElementSetAttributeValue(app, attribute, kCFBooleanFalse) }
+        }
+        try? await Task.sleep(for: .milliseconds(180))
+        return Task.isCancelled ? [] : windows(appID: appID)
+    }
+
     static func newWindowAction(appID: String) -> AXUIElement? {
         guard trusted, let running = NSRunningApplication.runningApplications(withBundleIdentifier: appID).first else { return nil }
         return menuAction(pid: running.processIdentifier,

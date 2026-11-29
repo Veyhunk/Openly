@@ -18,6 +18,7 @@ struct AppTargetDetails {
     var loading = false
     var needsAuthorization = false
     var needsBrowserSetup = false
+    var canRetryEditorWindows = false
 }
 
 struct BrowserAutomationTargets {
@@ -531,7 +532,13 @@ final class RouterModel {
         }
     }
 
-    func loadTargets(for app: AppInfo) {
+    func refreshEditorWindows(for app: AppInfo) {
+        guard isVSCode(app.id), advancedMode, targetTasks[app.id] == nil else { return }
+        details[app.id] = nil
+        loadTargets(for: app, retryEditor: true)
+    }
+
+    func loadTargets(for app: AppInfo, retryEditor: Bool = false) {
         guard advancedMode, details[app.id] == nil, targetTasks[app.id] == nil else { return }
         let preliminary = options(for: app)
         details[app.id] = AppTargetDetails(options: preliminary, loading: true)
@@ -614,16 +621,24 @@ final class RouterModel {
                 if isVSCode(id) || (trusted && WindowAccess.newWindowAction(appID: id) != nil) {
                     options.append(.init(id: "new", section: "打开方式", title: "新窗口", mode: "new"))
                 }
-                if trusted {
-                    for window in WindowAccess.windows(appID: id) {
-                        let token = UUID()
-                        windows[token] = window
-                        options.append(.init(id: token.uuidString, section: "打开方式",
-                                             title: "窗口·" + window.title, mode: "window", windowToken: token))
-                    }
+                let running = !NSRunningApplication.runningApplications(withBundleIdentifier: id).isEmpty
+                var available = trusted ? WindowAccess.windows(appID: id) : []
+                if trusted, running, isVSCode(id), available.isEmpty, retryEditor {
+                    available = await WindowAccess.retryEditorWindows(appID: id)
+                    guard !Task.isCancelled, advancedMode else { return }
                 }
-                let needsPermission = !trusted && !NSRunningApplication.runningApplications(withBundleIdentifier: id).isEmpty
-                details[id] = AppTargetDetails(options: options, message: needsPermission ? "授权辅助功能后可选择已有窗口。" : nil, needsAuthorization: needsPermission)
+                for window in available {
+                    let token = UUID()
+                    windows[token] = window
+                    options.append(.init(id: token.uuidString, section: "打开方式",
+                                         title: "窗口·" + window.title, mode: "window", windowToken: token))
+                }
+                let needsPermission = !trusted && running
+                let editorEmpty = trusted && running && isVSCode(id) && available.isEmpty
+                let message = needsPermission ? "授权辅助功能后可选择已有窗口。"
+                    : editorEmpty ? "VS Code 已运行，macOS 暂未返回可用窗口。请确认已有编辑器窗口，再重新读取。" : nil
+                details[id] = AppTargetDetails(options: options, message: message, needsAuthorization: needsPermission,
+                                               canRetryEditorWindows: editorEmpty)
             }
         }
     }

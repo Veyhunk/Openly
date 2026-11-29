@@ -669,6 +669,11 @@ struct RouteView: View {
             if details.needsBrowserSetup {
                 Button("设置浏览器扩展…") { model.onShowBrowserSettings?() }.buttonStyle(.link)
             }
+            if details.canRetryEditorWindows {
+                Button("重新读取窗口", systemImage: "arrow.clockwise") {
+                    model.refreshEditorWindows(for: app)
+                }.buttonStyle(.link)
+            }
         }
         if let automation = model.automationTargets[app.id], let message = automation.message {
             Text(message).font(.caption).foregroundStyle(.secondary)
