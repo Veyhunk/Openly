@@ -695,6 +695,8 @@ struct RouteView: View {
         HStack {
             Button(model.queue.grouped ? "取消分组" : "自动分组") { model.setGrouping(!model.queue.grouped) }
             Spacer()
+            Button("全部默认打开") { model.submitAllWithDefaultApps() }
+                .disabled(model.busy)
             Button("打开选中") { model.submit(.item) }.disabled(!model.canSubmit(.item))
             if model.queue.grouped {
                 Button("打开本组 ×\(model.openingCount(for: model.activeGroup?.items ?? []))") { model.submit(.group) }

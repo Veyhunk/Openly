@@ -78,6 +78,8 @@ final class RouterModel {
         let items: [OpenRequest]
         let destination: OpenDestination?
         var counts: [UUID: Int] = [:]
+        var missingDestinationMessage: String?
+        var defaultAppURL: URL?
     }
 
     var groups: [PendingOpenGroup] { queue.orderedGroups }
@@ -182,18 +184,23 @@ final class RouterModel {
     var defaultAppID: String? { activeGroup.flatMap { systemDefaultApp(for: $0)?.id } }
 
     private func systemDefaultApp(for group: PendingOpenGroup) -> AppInfo? {
-        guard let url = group.items.first?.url else { return nil }
+        guard let url = group.items.first?.url, let id = defaultAppID(for: url, state: state),
+              let app = appInfo(id, type: group.type), FileManager.default.fileExists(atPath: app.path) else { return nil }
+        return app
+    }
+
+    private func defaultAppID(for url: URL, state: LocalState) -> String? {
         let key: String?
         if url.isFileURL, let type = UTType(filenameExtension: url.pathExtension) { key = type.identifier }
         else if !url.isFileURL, let scheme = url.scheme { key = "scheme:" + scheme.lowercased() }
         else { key = nil }
         guard let key else { return nil }
         let current = AssociationService.current(key)
-        let actual = RoutingRules.isOpenly(current)
-            ? state.records.first(where: { $0.id == key })?.previousAppID : current
-        guard let actual, !RoutingRules.isOpenly(actual), let app = appInfo(actual, type: group.type),
-              FileManager.default.fileExists(atPath: app.path) else { return nil }
-        return app
+        let actual = (current == nil || RoutingRules.isOpenly(current))
+            ? state.records.first(where: { $0.id == key && RoutingRules.isOpenly($0.targetAppID) })?.previousAppID
+            : current
+        guard let actual, !RoutingRules.isOpenly(actual), AssociationService.appURL(actual) != nil else { return nil }
+        return actual
     }
 
     private func appInfo(_ id: String, type: OpenGroupType) -> AppInfo? {
@@ -673,13 +680,38 @@ final class RouterModel {
         !busy && jobs(for: scope).contains { $0.destination != nil }
     }
 
-    func submit(_ scope: OpenScope) {
-        guard !busy, !showCommandEditor else { return }
-        let jobs = jobs(for: scope).map { job in
+    private func snapshotCounts(_ jobs: [OpenJob]) -> [OpenJob] {
+        jobs.map { job in
             var job = job
             job.counts = Dictionary(uniqueKeysWithValues: job.items.map { ($0.id, openingCount(for: $0)) })
             return job
         }
+    }
+
+    func submitAllWithDefaultApps() {
+        guard !busy, !showCommandEditor, !items.isEmpty else { return }
+        let state = (try? StateFiles.read()) ?? self.state
+        let jobs = groups.flatMap { group in
+            var order: [String?] = []
+            var byApp: [String?: [OpenRequest]] = [:]
+            for item in group.items {
+                let appID = defaultAppID(for: item.url, state: state)
+                if byApp[appID] == nil { order.append(appID) }
+                byApp[appID, default: []].append(item)
+            }
+            return order.map { id in
+                OpenJob(type: group.type, items: byApp[id, default: []],
+                        destination: id.map { OpenDestination(appID: $0) },
+                        missingDestinationMessage: "没有可用的默认 App，请在后缀管理或浏览器接管中设置。",
+                        defaultAppURL: id.flatMap(AssociationService.appURL))
+            }
+        }
+        begin(snapshotCounts(jobs), overrides: [:])
+    }
+
+    func submit(_ scope: OpenScope) {
+        guard !busy, !showCommandEditor else { return }
+        let jobs = snapshotCounts(jobs(for: scope))
         guard !jobs.isEmpty else { return }
         if settings.editArguments {
             let edits = jobs.flatMap { job -> [ScriptArgumentEdit] in
@@ -722,7 +754,9 @@ final class RouterModel {
                     var seenURLs = Set<URL>()
                     let batch = job.items.filter { remaining[$0.id, default: 0] > 0 && seenURLs.insert($0.url).inserted }
                     guard !batch.isEmpty else { break }
-                    let result = await perform(OpenJob(type: job.type, items: batch, destination: job.destination),
+                    let result = await perform(OpenJob(type: job.type, items: batch, destination: job.destination,
+                                                       missingDestinationMessage: job.missingDestinationMessage,
+                                                       defaultAppURL: job.defaultAppURL),
                                                overrides: overrides)
                     let opened = Set(result.opened)
                     failures += result.errors
@@ -754,7 +788,9 @@ final class RouterModel {
     }
 
     private func perform(_ job: OpenJob, overrides: [UUID: String]) async -> (opened: [OpenRequest], errors: [String]) {
-        guard let destination = job.destination else { return ([], [job.type.title + "：请先选择打开方式"]) }
+        guard let destination = job.destination else {
+            return ([], [job.type.title + "：" + (job.missingDestinationMessage ?? "请先选择打开方式")])
+        }
         if let id = destination.toolID {
             guard let tool = toolsFor(job.type).first(where: { $0.id == id }) else { return ([], ["脚本工具已经移除"]) }
             var invocations: [(String, [OpenRequest])] = []
@@ -780,7 +816,9 @@ final class RouterModel {
             }
             return (opened, errors)
         }
-        guard let app = appInfo(destination.appID, type: job.type) else { return ([], ["目标 App 已移除"]) }
+        let app = job.defaultAppURL.map { makeApp(id: destination.appID, url: $0) }
+            ?? appInfo(destination.appID, type: job.type)
+        guard let app else { return ([], ["目标 App 已移除"]) }
         if let window = destination.option?.scriptWindow {
             var opened: [OpenRequest] = []
             for item in job.items {
