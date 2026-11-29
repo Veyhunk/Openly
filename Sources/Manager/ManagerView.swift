@@ -44,6 +44,7 @@ struct ManagerView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .navigationTitle(store.page)
         }
+        .controlSize(.large)
         .toolbar {
             if store.page == "后缀管理" {
                 ToolbarItem {
@@ -69,7 +70,7 @@ struct ManagerView: View {
 
 struct AppIcon: View {
     let path: String
-    var size: CGFloat = 22
+    var size: CGFloat = 44
     var body: some View { Image(nsImage: NSWorkspace.shared.icon(forFile: path)).resizable().frame(width: size, height: size).accessibilityHidden(true) }
 }
 
@@ -101,7 +102,7 @@ struct AppPicker: View {
                 Spacer(); Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("预览更改") { if let selected { onChoose(selected) } }.keyboardShortcut(.defaultAction).disabled(selected == nil || (!compatible && !allowUnverified))
             }
-        }.padding(24).frame(width: 580, height: 510)
+        }.padding(24).frame(width: 630, height: 570).controlSize(.large)
     }
 }
 

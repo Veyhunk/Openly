@@ -70,12 +70,12 @@ struct OpenlyMain {
         self.router = router
         router.enqueue(valid)
         let single = router.isSingle
-        let window = makeWindow(title: "选择打开方式", size: single ? NSSize(width: 570, height: 260) : NSSize(width: 1040, height: 500))
+        let window = makeWindow(title: "选择打开方式", size: chooserSize(single: single, on: NSScreen.main))
         window.styleMask.insert(.fullSizeContentView)
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
-        window.minSize = single ? NSSize(width: 450, height: 215) : NSSize(width: 640, height: 365)
+        window.minSize = single ? NSSize(width: 500, height: 280) : NSSize(width: 720, height: 480)
         window.contentView = NSHostingView(rootView: RouteView(model: router))
         window.delegate = self
         routeWindow = window
@@ -83,6 +83,10 @@ struct OpenlyMain {
         router.onCancel = { [weak window] in window?.performClose(nil) }
         router.onWillOpen = { [weak window] in window?.orderOut(nil) }
         router.onResume = { [weak self] in self?.showChooser() }
+        router.onShowBrowserSettings = { [weak self] in
+            self?.showManager()
+            self?.store?.page = "打开"
+        }
         router.onShowPermissions = { [weak self] in
             self?.showManager()
             self?.store?.page = "权限设置"
@@ -115,19 +119,20 @@ struct OpenlyMain {
         }
     }
 
+    private func chooserSize(single: Bool, on screen: NSScreen?) -> NSSize {
+        let preferred = single ? NSSize(width: 720, height: 415) : NSSize(width: 1280, height: 760)
+        guard let viewport = screen?.visibleFrame else { return preferred }
+        return NSSize(width: min(preferred.width, viewport.width), height: min(preferred.height, viewport.height))
+    }
+
     private func resizeChooser(for count: Int) {
         guard count > 0, let window = routeWindow else { return }
         let single = count == 1
-        guard (window.minSize.width == 450) != single else { return }
-        window.minSize = single ? NSSize(width: 450, height: 215) : NSSize(width: 640, height: 365)
-        let size = single ? NSSize(width: 570, height: 260) : NSSize(width: 1040, height: 500)
-        let viewport = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame
-        if let viewport {
-            window.setContentSize(NSSize(width: min(size.width, viewport.width), height: min(size.height, viewport.height)))
-            window.setFrame(window.constrainFrameRect(window.frame, to: window.screen ?? NSScreen.main), display: true)
-        } else {
-            window.setContentSize(size)
-        }
+        guard (window.minSize.width == 500) != single else { return }
+        window.minSize = single ? NSSize(width: 500, height: 280) : NSSize(width: 720, height: 480)
+        let screen = window.screen ?? NSScreen.main
+        window.setContentSize(chooserSize(single: single, on: screen))
+        window.setFrame(window.constrainFrameRect(window.frame, to: screen), display: true)
     }
 
     func showManager() {

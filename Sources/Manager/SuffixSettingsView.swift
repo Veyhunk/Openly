@@ -10,10 +10,11 @@ struct SuffixSettingsView: View {
     }
 
     private enum AppSource: String, CaseIterable {
+        case all = "全部"
         case system = "系统"
         case thirdParty = "三方"
 
-        func includes(_ app: AppInfo) -> Bool { app.isSystemApp == (self == .system) }
+        func includes(_ app: AppInfo) -> Bool { self == .all || app.isSystemApp == (self == .system) }
     }
 
     private enum ListItem: Hashable {
@@ -22,7 +23,7 @@ struct SuffixSettingsView: View {
 
     @Bindable var store: AppStore
     @NativeState private var category = Category.types
-    @NativeState private var appSource = AppSource.system
+    @NativeState private var appSource = AppSource.all
     @NativeState private var listItem: ListItem? = .all
     @NativeState private var showPicker = false
     @NativeState private var defaultTarget: String?
@@ -94,13 +95,13 @@ struct SuffixSettingsView: View {
                 listItem = item
                 store.selected.removeAll()
             })) {
-                Label("全部", systemImage: category == .apps ? "square.grid.2x2" : "list.bullet")
+                Label(category == .apps ? "全部 App" : "全部", systemImage: category == .apps ? "square.grid.2x2" : "list.bullet")
                     .tag(ListItem.all)
                 switch category {
                 case .apps:
                     ForEach(listedApps) { app in
                         HStack(spacing: 7) {
-                            AppIcon(path: app.path, size: 20)
+                            AppIcon(path: app.path, size: 40)
                             Text(app.name).lineLimit(1).help(app.name)
                         }.tag(ListItem.app(app.id))
                     }
@@ -149,7 +150,7 @@ struct SuffixSettingsView: View {
                 TableColumn("默认 App") { row in
                     let id = store.defaultAppID(for: row)
                     HStack(spacing: 6) {
-                        if let app = store.apps.first(where: { $0.id == id }) { AppIcon(path: app.path, size: 16) }
+                        if let app = store.apps.first(where: { $0.id == id }) { AppIcon(path: app.path, size: 32) }
                         Text(id.map { AssociationService.name($0) } ?? "—").lineLimit(1)
                     }
                 }.width(min: 90, ideal: 155)
@@ -159,6 +160,7 @@ struct SuffixSettingsView: View {
                         .foregroundStyle(claimed ? Color.accentColor : Color.secondary)
                 }.width(min: 60, ideal: 75)
             }
+            .environment(\.defaultMinListRowHeight, 42)
             .overlay {
                 if visibleRows.isEmpty && !store.loading {
                     ContentUnavailableView("没有匹配的后缀", systemImage: "doc.text.magnifyingglass")

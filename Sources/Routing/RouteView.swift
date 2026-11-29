@@ -48,7 +48,7 @@ struct RouteView: View {
                 if model.isSingle { openingPane }
                 else {
                     HStack(alignment: .top, spacing: 0) {
-                        itemList.focusEffectDisabled().frame(minWidth: 180, idealWidth: 240, maxWidth: 310)
+                        itemList.focusEffectDisabled().frame(minWidth: 205, idealWidth: 285, maxWidth: 355)
                         Divider()
                         openingPane
                     }
@@ -74,6 +74,7 @@ struct RouteView: View {
             }
         }
         .background(.regularMaterial)
+        .controlSize(.large)
         .background(GeometryReader { geometry in
             Color.clear.onAppear { panelSize = geometry.size }
                 .onChange(of: geometry.size) { _, value in panelSize = value }
@@ -129,7 +130,7 @@ struct RouteView: View {
                 Text("极简").tag(false)
                 Text("高级").tag(true)
             }
-            .labelsHidden().pickerStyle(.segmented).frame(width: 106).disabled(model.busy)
+            .labelsHidden().pickerStyle(.segmented).frame(width: 145).disabled(model.busy)
         }
         .frame(maxWidth: .infinity)
     }
@@ -229,7 +230,7 @@ struct RouteView: View {
             itemActions(item).opacity(actionsVisible ? 1 : 0).allowsHitTesting(actionsVisible)
             if let group { destinationIcon(group, size: 18) }
         }
-        .padding(.horizontal, 5).frame(height: 31)
+        .padding(.horizontal, 5).frame(minHeight: 42)
         .background(model.selectedURL == item ? Color.accentColor.opacity(0.15)
                     : hoveredItem == item ? Color.secondary.opacity(0.09) : .clear, in: RoundedRectangle(cornerRadius: 7))
         .onHover { hovering in
@@ -275,7 +276,7 @@ struct RouteView: View {
                         ForEach(OpeningLayout.allCases) { layout in
                             Image(systemName: layout.symbol).accessibilityLabel(layout.rawValue).tag(layout)
                         }
-                    }.labelsHidden().pickerStyle(.segmented).frame(width: 78).focusEffectDisabled()
+                    }.labelsHidden().pickerStyle(.segmented).frame(width: 100).focusEffectDisabled()
                 }
             }
             if model.advancedMode && model.layout == .vertical { verticalOptions }
@@ -299,8 +300,10 @@ struct RouteView: View {
         model.candidates.map(\.id) + (model.tools.isEmpty ? [] : ["tools"]) + ["custom"]
     }
 
+    private var appIconSize: CGFloat { model.isSingle ? 128 : 104 }
+
     private var columns: Int {
-        let slot: CGFloat = model.isSingle ? 96 : 82
+        let slot = appIconSize + 25
         let available = max(1, Int((width + 7) / (slot + 7)))
         let count = appIDs.count
         guard model.isSingle, !model.advancedMode else { return min(count, available) }
@@ -309,9 +312,12 @@ struct RouteView: View {
     }
 
     private var appGrid: some View {
-        let slot: CGFloat = model.isSingle ? 96 : 82
-        let row: CGFloat = model.isSingle ? 99 : 86
+        let slot = appIconSize + 25
+        let row = appIconSize + 37
         let rows = (appIDs.count + columns - 1) / columns
+        let reservedHeight: CGFloat = model.advancedMode ? 220 : 75
+        let availableRows = max(1, Int((panelSize.height - reservedHeight) / row))
+        let visibleRows = min(rows, availableRows, model.isSingle && !model.advancedMode ? 3 : 2)
         return ScrollView(.vertical) {
             LazyVGrid(columns: Array(repeating: GridItem(.fixed(slot), spacing: 7), count: columns), spacing: 5) {
                 ForEach(model.candidates) { app in appCard(app) }
@@ -321,11 +327,11 @@ struct RouteView: View {
             .padding(.vertical, 4)
             .frame(maxWidth: .infinity, alignment: model.isSingle ? .center : .leading)
         }
-        .frame(height: row * CGFloat(min(rows, model.isSingle ? 3 : 2)) + 8)
+        .frame(height: row * CGFloat(visibleRows) + 8)
     }
 
     private func appCard(_ app: AppInfo) -> some View {
-        let size: CGFloat = model.isSingle ? 64 : 52
+        let size = appIconSize
         let selected = !showTools && model.visibleApp?.id == app.id
         return Button {
             showTools = false; profileID = nil
@@ -334,8 +340,8 @@ struct RouteView: View {
             VStack(spacing: 4) {
                 AppIcon(path: app.path, size: size).padding(5)
                     .background(selected ? Color.secondary.opacity(0.25) : .clear,
-                                in: RoundedRectangle(cornerRadius: 19, style: .continuous))
-                Text(app.name).font(.caption).lineLimit(1)
+                                in: RoundedRectangle(cornerRadius: size * 0.25, style: .continuous))
+                Text(app.name).font(.callout).lineLimit(1)
             }.frame(maxWidth: .infinity)
         }
         .buttonStyle(.plain).help(app.name)
@@ -343,14 +349,14 @@ struct RouteView: View {
     }
 
     private func specialCard(_ title: String, id: String, symbol: String, action: @escaping () -> Void) -> some View {
-        let size: CGFloat = model.isSingle ? 64 : 52
+        let size = appIconSize
         return Button(action: action) {
             VStack(spacing: 4) {
                 Image(systemName: symbol).font(.system(size: size * 0.43))
                     .frame(width: size, height: size)
                     .background(.background.opacity(0.55), in: RoundedRectangle(cornerRadius: 12))
                     .padding(5)
-                Text(title).font(.caption)
+                Text(title).font(.callout)
             }.frame(maxWidth: .infinity)
         }.buttonStyle(.plain)
             .modifier(AppKeyNavigation(focus: $focus, id: id, ids: appIDs, columns: columns))
@@ -365,10 +371,10 @@ struct RouteView: View {
                             model.chooseApp(app)
                         } label: {
                             HStack(spacing: 5) {
-                                AppIcon(path: app.path, size: 30)
+                                AppIcon(path: app.path, size: 60)
                                 Text(app.name).font(.callout).lineLimit(1)
                             }
-                        }.buttonStyle(.plain).frame(width: 102, alignment: .leading)
+                        }.buttonStyle(.plain).frame(width: 158, alignment: .leading)
                             .modifier(AppKeyNavigation(focus: $focus, id: app.id, ids: appIDs, columns: 1))
                         VStack(alignment: .leading, spacing: 3) {
                             ForEach(sections(for: app), id: \.id) { section in
@@ -417,8 +423,8 @@ struct RouteView: View {
                 ChoiceFlow {
                     ForEach(all, id: \.id) { section in
                         Button(section.title) { profileID = section.id }
-                            .buttonStyle(.bordered)
-                            .tint(current?.id == section.id ? Color.accentColor : .secondary)
+                            .buttonStyle(RouteChoiceStyle(selected: current?.id == section.id))
+                            .accessibilityAddTraits(current?.id == section.id ? [.isSelected] : [])
                     }
                 }
             }
@@ -432,10 +438,11 @@ struct RouteView: View {
     private func optionGrid(_ options: [RouteOption], app: AppInfo) -> some View {
         ChoiceFlow {
             ForEach(options) { option in
-                let selected = model.activeGroup.flatMap(model.destination(for:))
+                let destination = model.activeGroup.flatMap(model.destination(for:))
+                let selected = destination?.appID == app.id && destination?.option?.id == option.id
                 Button(option.title) { model.choose(option, app: app) }
-                    .buttonStyle(.bordered)
-                    .tint(selected?.appID == app.id && selected?.option?.id == option.id ? Color.accentColor : .secondary)
+                    .buttonStyle(RouteChoiceStyle(selected: selected))
+                    .accessibilityAddTraits(selected ? [.isSelected] : [])
                     .help(option.detail.isEmpty ? option.title : option.detail)
                     .focusable().focused($focus, equals: .option(app.id + ":" + option.id))
             }
@@ -447,7 +454,10 @@ struct RouteView: View {
             if details.loading { ProgressView().controlSize(.small) }
             if let message = details.message { Text(message).font(.caption).foregroundStyle(.secondary) }
             if details.needsAuthorization {
-                Button("权限设置…") { model.onShowPermissions?() }.buttonStyle(.link).font(.caption)
+                Button("权限设置…") { model.onShowPermissions?() }.buttonStyle(.link)
+            }
+            if details.needsBrowserSetup {
+                Button("设置浏览器扩展…") { model.onShowBrowserSettings?() }.buttonStyle(.link)
             }
         }
     }
@@ -474,7 +484,7 @@ struct RouteView: View {
                     .buttonStyle(.borderedProminent).disabled(!model.canSubmit(.group))
             }
             Button("全部打开 ×\(model.items.count)") { model.submit(.all) }.disabled(!model.canSubmit(.all))
-        }.controlSize(.small)
+        }
     }
 
     private func chooseCustom() {
@@ -571,6 +581,22 @@ struct RouteView: View {
                 default: break
                 }
             }
+    }
+}
+
+private struct RouteChoiceStyle: ButtonStyle {
+    let selected: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.callout.weight(selected ? .semibold : .regular))
+            .foregroundStyle(selected ? Color(nsColor: .alternateSelectedControlTextColor) : .primary)
+            .padding(.horizontal, 13)
+            .padding(.vertical, 7)
+            .frame(minHeight: 33)
+            .background(selected ? Color.accentColor : Color(nsColor: .controlColor),
+                        in: RoundedRectangle(cornerRadius: 7))
+            .opacity(configuration.isPressed ? 0.72 : 1)
     }
 }
 

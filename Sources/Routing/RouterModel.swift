@@ -15,6 +15,7 @@ struct AppTargetDetails {
     var message: String?
     var loading = false
     var needsAuthorization = false
+    var needsBrowserSetup = false
 }
 
 @MainActor @Observable
@@ -40,6 +41,7 @@ final class RouterModel {
     var onResume: (() -> Void)?
     var onCancel: (() -> Void)?
     var onShowPermissions: (() -> Void)?
+    var onShowBrowserSettings: (() -> Void)?
     var onItemsChanged: ((Int) -> Void)?
 
     @ObservationIgnored private var detailedQueue: OpenQueue?
@@ -50,6 +52,7 @@ final class RouterModel {
     @ObservationIgnored private var started = false
     @ObservationIgnored private var lastAccessibilityTrust: Bool?
     @ObservationIgnored private var state = LocalState()
+    @ObservationIgnored private var registeredWebApps: [URL: [AppInfo]] = [:]
     @ObservationIgnored private var customApps: [String: [String: AppInfo]] = [:]
     @ObservationIgnored private var customTools: [String: [UUID: ScriptTool]] = [:]
     @ObservationIgnored private var pendingJobs: [OpenJob] = []
@@ -103,6 +106,7 @@ final class RouterModel {
         }
         if force {
             invalidateTargets()
+            registeredWebApps.removeAll()
             if advancedMode, layout == .horizontal, let app = visibleApp { loadTargets(for: app) }
         }
         guard force || apps.isEmpty else { scheduleAutomaticOpen(); return }
@@ -165,9 +169,28 @@ final class RouterModel {
                 isSystemApp: id.hasPrefix("com.apple."), supportedExtensions: [], iconPath: nil, supportedSchemes: [])
     }
 
+    private func webHandlers(for url: URL) -> [AppInfo] {
+        guard let scheme = url.scheme, let probe = URL(string: scheme + "://example.com") else { return [] }
+        if let cached = registeredWebApps[probe] { return cached }
+        let urls = NSWorkspace.shared.urlsForApplications(toOpen: probe)
+        var handlers = urls.compactMap { appURL -> AppInfo? in
+            guard let id = Bundle(url: appURL)?.bundleIdentifier, !RoutingRules.isOpenly(id) else { return nil }
+            return makeApp(id: id, url: appURL)
+        }
+        if !handlers.contains(where: { $0.id == "com.apple.Safari" }),
+           let safari = AssociationService.appURL("com.apple.Safari") {
+            handlers.append(makeApp(id: "com.apple.Safari", url: safari))
+        }
+        registeredWebApps[probe] = handlers
+        return handlers
+    }
+
     private func appsFor(_ group: PendingOpenGroup) -> [AppInfo] {
         var values = Dictionary(apps.filter { supports($0, type: group.type) }.map { ($0.id, $0) },
                                 uniquingKeysWith: { first, _ in first })
+        if group.type == .web, let url = group.urls.first {
+            for app in webHandlers(for: url) where values[app.id] == nil { values[app.id] = app }
+        }
         if let app = systemDefaultApp(for: group) { values[app.id] = app }
         if settings.rememberCustom {
             for record in history[group.type.key]?.values ?? [:].values {
@@ -383,10 +406,25 @@ final class RouterModel {
                 let result = await Task.detached { BrowserService.profileReadResult(id) }.value
                 guard !Task.isCancelled, advancedMode else { return }
                 var snapshots: [String: BrowserSnapshot] = [:]
-                var message = result.state == .denied ? "允许 Openly 访问浏览器资料后可读取其他身份。" : nil
+                let denied = result.state == .denied
                 let running = !NSRunningApplication.runningApplications(withBundleIdentifier: id).isEmpty
-                details[id] = AppTargetDetails(options: browserOptions(result.profiles, snapshots: [:]), message: message, loading: running && state.bridgeIDs[id] != nil, needsAuthorization: result.state == .denied)
-                if running, let bridgeID = state.bridgeIDs[id] {
+                let bridgeID = state.bridgeIDs[id]
+                let bridgeReady = BrowserBridge.hostConfigured(appID: id, extensionID: bridgeID)
+                let connection = BrowserBridge.connectionHint(appID: id, extensionID: bridgeID)
+                var messages: [String] = []
+                if denied { messages.append("允许 Openly 访问浏览器资料后可读取其他身份。") }
+                if !bridgeReady { messages.append("已有窗口：\(connection)。") }
+                else if !running { messages.append("浏览器未运行。启动后可刷新已有窗口。") }
+                @MainActor func update(loading: Bool) {
+                    details[id] = AppTargetDetails(
+                        options: browserOptions(result.profiles, snapshots: snapshots),
+                        message: messages.isEmpty ? nil : messages.joined(separator: " "),
+                        loading: loading, needsAuthorization: denied, needsBrowserSetup: !bridgeReady
+                    )
+                }
+                update(loading: running && bridgeReady)
+                if running, bridgeReady, let bridgeID {
+                    var failed = false
                     for profile in result.profiles {
                         do {
                             let data = try await BrowserBridge.request(app: app, profile: profile.id,
@@ -395,14 +433,14 @@ final class RouterModel {
                             snapshots[profile.id] = try JSONDecoder().decode(BrowserSnapshot.self, from: data)
                         } catch {
                             guard !Task.isCancelled, advancedMode else { return }
-                            message = "部分浏览器窗口未能读取。可刷新或使用默认方式打开。"
+                            failed = true
+                            OpenlyLog.browser.error("Window list request failed appID=\(id, privacy: .public) error=\(error.localizedDescription, privacy: .public)")
                         }
-                        details[id] = AppTargetDetails(options: browserOptions(result.profiles, snapshots: snapshots), message: message, loading: true, needsAuthorization: result.state == .denied)
+                        update(loading: true)
                     }
-                } else if running, message == nil {
-                    message = "连接浏览器扩展后可选择已打开的窗口。"
+                    if failed { messages.append("部分窗口未能读取。请确认对应身份已启用 Openly 扩展，再刷新。") }
                 }
-                details[id] = AppTargetDetails(options: browserOptions(result.profiles, snapshots: snapshots), message: message, needsAuthorization: result.state == .denied)
+                update(loading: false)
             } else {
                 await Task.yield()
                 guard !Task.isCancelled, advancedMode else { return }
