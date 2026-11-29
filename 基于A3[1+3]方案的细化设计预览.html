@@ -33,7 +33,9 @@ header p{margin-top:4px}
 .stage{display:grid;place-items:center;min-height:550px;padding:24px 13px;background:radial-gradient(ellipse at 92% 98%,var(--cloud),transparent 76%),var(--wall);border:1px solid var(--line);border-radius:16px}
 .panel{width:min(940px,100%);background:var(--glass);backdrop-filter:blur(25px);border:1px solid var(--surface);border-radius:15px;box-shadow:0 18px 52px #17254431}
 .panel.single{width:min(550px,100%)}
-.panel.multi{position:relative;display:flex;flex-direction:column;width:min(var(--panel-width,1020px),100%);min-height:var(--panel-height,340px)}
+.panel.multi{position:relative;display:flex;flex-direction:column;width:min(var(--panel-width,70vw),100%);height:var(--panel-height,80vh);min-height:340px}
+.panel.simple{overflow-y:auto;max-height:80vh}.panel.simple .apps{max-height:none;overflow:visible}.panel.simple>.card{overflow:visible}.panel.advanced-horizontal .apps{max-height:calc(2 * var(--app-row-height) + 21px)}
+.app-divider{border-top:1px solid var(--muted);padding-top:5px;color:var(--muted);font-size:12px}.count-button{flex:none}.app-art{position:relative}.app-default{position:absolute;top:0;right:0;background:var(--accent);color:#fff;padding:2px 4px;border-radius:8px;font-size:10px}.shortcut-hint{position:absolute;right:3px;top:3px;background:var(--tint);color:var(--accent);border:1px solid var(--accent);border-radius:5px;padding:0 4px;font:600 10px system-ui;pointer-events:none;z-index:5}.has-hint{position:relative}
 .panel.multi>.card{flex:1}
 .panel.multi.is-resized{height:var(--panel-height);min-height:0}
 .multi.is-resized>.card{min-height:0;overflow:auto}
@@ -194,6 +196,7 @@ dialog input,dialog select{width:100%;border:1px solid var(--line);background:va
     <button class="button" data-demo="settings">脚本工具设置</button>
     <button class="button" data-demo="add-file">增加随机文件</button>
     <button class="button" data-demo="add-web">增加网页</button>
+    <button class="button" data-demo="repeat">重复当前项</button>
     <button class="button" data-demo="reset">重置示例</button>
   </div>
   <div id="preview" class="stage" style="margin-top:10px"></div>
@@ -303,6 +306,12 @@ html[data-embedded] body{background:transparent}
 html[data-embedded] main{padding:0;max-width:none}
 html[data-embedded] .window{box-shadow:none}
 html[data-embedded] .demo-header,html[data-embedded] footer,html[data-embedded] .lab-section{display:none}
+.suffix-top-tabs{display:flex;gap:4px;flex-wrap:wrap;margin:4px 0 8px}
+.suffix-count{float:right;margin-left:5px}
+.settings-window-controls{display:flex;align-items:center;gap:5px;grid-column:1/-1;padding:4px 9px;border-bottom:1px solid var(--line)}
+.settings-window-controls .window-title{padding:4px 6px;border:0}
+.suffix-nav img{width:19px;height:19px;vertical-align:middle;object-fit:contain}
+.settings-hint{margin-left:5px;padding:1px 4px;border-radius:4px;border:1px solid var(--accent);color:var(--accent);font:600 10px system-ui}
 &lt;/style&gt;
 &lt;/head&gt;
 &lt;body&gt;
@@ -312,13 +321,14 @@ html[data-embedded] .demo-header,html[data-embedded] footer,html[data-embedded] 
     &lt;button class=&quot;button&quot; id=&quot;theme&quot;&gt;深色&lt;/button&gt;
   &lt;/header&gt;
   &lt;section class=&quot;window&quot; aria-labelledby=&quot;window-title&quot;&gt;
-    &lt;div id=&quot;window-title&quot; class=&quot;window-title&quot;&gt;&lt;/div&gt;
+    &lt;div class=&quot;settings-window-controls&quot;&gt;&lt;button id=&quot;sidebar-toggle&quot; class=&quot;button&quot; aria-label=&quot;隐藏或显示侧栏&quot;&gt;◫&lt;/button&gt;&lt;button id=&quot;close-settings&quot; class=&quot;button&quot; aria-label=&quot;关闭设置&quot;&gt;×&lt;/button&gt;&lt;span id=&quot;window-title&quot; class=&quot;window-title&quot;&gt;&lt;/span&gt;&lt;/div&gt;
     &lt;div class=&quot;toolbar&quot; role=&quot;tablist&quot; aria-orientation=&quot;vertical&quot; aria-label=&quot;设置面板&quot;&gt;
       &lt;button class=&quot;tab&quot; role=&quot;tab&quot; id=&quot;tab-general&quot; data-pane=&quot;general&quot; aria-controls=&quot;pane&quot;&gt;&lt;b aria-hidden=&quot;true&quot;&gt;⚙&lt;/b&gt;通用&lt;/button&gt;
-      &lt;button class=&quot;tab&quot; role=&quot;tab&quot; id=&quot;tab-routing&quot; data-pane=&quot;routing&quot; aria-controls=&quot;pane&quot;&gt;&lt;b aria-hidden=&quot;true&quot;&gt;↗&lt;/b&gt;打开&lt;/button&gt;
-      &lt;button class=&quot;tab&quot; role=&quot;tab&quot; id=&quot;tab-suffixes&quot; data-pane=&quot;suffixes&quot; aria-controls=&quot;pane&quot;&gt;&lt;b aria-hidden=&quot;true&quot;&gt;◫&lt;/b&gt;文件后缀&lt;/button&gt;
+      &lt;button class=&quot;tab&quot; role=&quot;tab&quot; id=&quot;tab-routing&quot; data-pane=&quot;routing&quot; aria-controls=&quot;pane&quot;&gt;&lt;b aria-hidden=&quot;true&quot;&gt;↗&lt;/b&gt;接管配置&lt;/button&gt;
+      &lt;button class=&quot;tab&quot; role=&quot;tab&quot; id=&quot;tab-browsers&quot; data-pane=&quot;browsers&quot; aria-controls=&quot;pane&quot;&gt;&lt;b aria-hidden=&quot;true&quot;&gt;◎&lt;/b&gt;浏览器接管&lt;/button&gt;
+      &lt;button class=&quot;tab&quot; role=&quot;tab&quot; id=&quot;tab-suffixes&quot; data-pane=&quot;suffixes&quot; aria-controls=&quot;pane&quot;&gt;&lt;b aria-hidden=&quot;true&quot;&gt;◫&lt;/b&gt;后缀管理&lt;/button&gt;
       &lt;button class=&quot;tab&quot; role=&quot;tab&quot; id=&quot;tab-scripts&quot; data-pane=&quot;scripts&quot; aria-controls=&quot;pane&quot;&gt;&lt;b aria-hidden=&quot;true&quot;&gt;›_&lt;/b&gt;脚本&lt;/button&gt;
-      &lt;button class=&quot;tab&quot; role=&quot;tab&quot; id=&quot;tab-permissions&quot; data-pane=&quot;permissions&quot; aria-controls=&quot;pane&quot;&gt;&lt;b aria-hidden=&quot;true&quot;&gt;◈&lt;/b&gt;权限&lt;/button&gt;
+      &lt;button class=&quot;tab&quot; role=&quot;tab&quot; id=&quot;tab-permissions&quot; data-pane=&quot;permissions&quot; aria-controls=&quot;pane&quot;&gt;&lt;b aria-hidden=&quot;true&quot;&gt;◈&lt;/b&gt;权限设置&lt;/button&gt;
     &lt;/div&gt;
     &lt;div id=&quot;pane&quot; class=&quot;pane&quot; role=&quot;tabpanel&quot;&gt;&lt;/div&gt;
   &lt;/section&gt;
@@ -330,10 +340,10 @@ html[data-embedded] .demo-header,html[data-embedded] footer,html[data-embedded] 
 &lt;/main&gt;
 &lt;dialog id=&quot;suffix-confirm&quot;&gt;&lt;/dialog&gt;
 &lt;script&gt;
-const names = {general:&quot;通用&quot;,routing:&quot;打开&quot;,suffixes:&quot;文件后缀&quot;,scripts:&quot;脚本&quot;,permissions:&quot;权限&quot;};
+const names = {general:&quot;通用&quot;,routing:&quot;接管配置&quot;,browsers:&quot;浏览器接管&quot;,suffixes:&quot;后缀管理&quot;,scripts:&quot;脚本&quot;,permissions:&quot;权限设置&quot;};
 const key = &quot;openly-a3-settings-demo-v1&quot;;
-const defaults = {pane:&quot;routing&quot;,dock:true,resident:true,lightDelay:&quot;0&quot;,closeBehavior:&quot;ask&quot;,takeover:true,
-  single:true,advanced:false,autoGroup:true,dropNew:false,sort:&quot;recent&quot;,remember:true,editArgs:false,view:&quot;horizontal&quot;,theme:&quot;light&quot;};
+const defaults = {pane:&quot;routing&quot;,dock:true,resident:true,lightDelay:&quot;0&quot;,closeBehavior:&quot;keep&quot;,takeover:true,
+  single:true,advanced:true,autoGroup:false,dropNew:true,sort:&quot;recent&quot;,remember:true,editArgs:true,view:&quot;vertical&quot;,mergeRepeated:true,defaultFirst:true,browserAutomation:true,browserAX:true,theme:&quot;light&quot;};
 let settings = {...defaults};
 try { Object.assign(settings,JSON.parse(localStorage.getItem(key)||&quot;{}&quot;)); } catch {}
 if (!Object.hasOwn(names, settings.pane)) settings.pane = defaults.pane;
@@ -391,7 +401,7 @@ try {
     suffixRecords=[...savedRecords,...sampleSuffixes.filter(example=&gt;!savedRecords.some(record=&gt;record.id===example.id))];
   }
 } catch {}
-let suffixQuery=&quot;&quot;,suffixFacet=&quot;app&quot;,suffixFilter=&quot;all&quot;;
+let suffixQuery=&quot;&quot;,suffixFacet=&quot;type&quot;,suffixFilter=&quot;all&quot;,suffixSource=&quot;all&quot;;
 const suffixSelected=new Set();
 const suffixDialog=document.querySelector(&quot;#suffix-confirm&quot;);
 const settingsMessage=()=&gt;({kind:&quot;openly-settings&quot;,settings,tools,suffixRecords});
@@ -431,7 +441,7 @@ function general() {
     toggle(&quot;resident&quot;,&quot;关闭窗口后继续在后台运行&quot;,&quot;后台运行可继续处理系统打开请求。&quot;)+
     picker(&quot;lightDelay&quot;,&quot;进入轻量模式&quot;,&quot;关闭管理窗口后释放界面资源。&quot;,[[&quot;0&quot;,&quot;立即&quot;],[&quot;10&quot;,&quot;10 秒后&quot;],[&quot;30&quot;,&quot;30 秒后&quot;],[&quot;60&quot;,&quot;1 分钟后&quot;]],!settings.resident)+
     picker(&quot;closeBehavior&quot;,&quot;关闭管理窗口&quot;,&quot;适用于关闭按钮和 ⌘W。&quot;,[[&quot;ask&quot;,&quot;每次询问&quot;],[&quot;keep&quot;,&quot;保留后台&quot;],[&quot;exit&quot;,&quot;退出后台&quot;]]))+
-    section(&quot;菜单栏&quot;,row(&quot;自动显示&quot;,&quot;后台常驻时可从菜单栏查看 Openly 与 Receiver。&quot;,&#x27;&lt;span class=&quot;badge&quot;&gt;自动&lt;/span&gt;&#x27;));
+    section(&quot;菜单栏&quot;,row(&quot;自动显示&quot;,&quot;后台常驻时可从菜单栏查看 Openly。&quot;,&#x27;&lt;span class=&quot;badge&quot;&gt;自动&lt;/span&gt;&#x27;));
 }
 const sortLabels = [[&quot;recent&quot;,&quot;最近打开&quot;],[&quot;count&quot;,&quot;使用次数&quot;],[&quot;name&quot;,&quot;名称&quot;],[&quot;installed&quot;,&quot;安装时间&quot;]];
 const sortHints = {
@@ -474,44 +484,56 @@ function routing() {
     toggle(&quot;advanced&quot;,&quot;默认使用高级模式&quot;,&quot;高级模式按需提供窗口、浏览器身份和高级选项。&quot;)+
     picker(&quot;view&quot;,&quot;默认视图&quot;,&quot;仅在高级模式可用。&quot;,[[&quot;horizontal&quot;,&quot;横向&quot;],[&quot;vertical&quot;,&quot;纵向&quot;]]))+
     section(&quot;分组&quot;,
+      toggle(&quot;mergeRepeated&quot;,&quot;合并相同打开请求&quot;,&quot;默认开启，只影响新收到的请求。&quot;)+
       toggle(&quot;autoGroup&quot;,&quot;打开项自动分组&quot;,&quot;仅决定下次打开面板时的初始状态。面板内可手动分组或取消分组。&quot;)+
       toggle(&quot;dropNew&quot;,&quot;松手时移入新分组&quot;,&quot;高级模式下，拖出一定距离且新分组标签出现后，可以在弹窗空白处松手建组。&quot;))+
     section(&quot;打开方式&quot;,
       picker(&quot;sort&quot;,&quot;排序&quot;,&quot;对打开方式横带生效。&quot;,sortLabels)+
+      toggle(&quot;defaultFirst&quot;,&quot;默认 App 始终优先&quot;,&quot;关闭后保留默认角标。&quot;)+
       toggle(&quot;remember&quot;,&quot;记住自定义打开方式&quot;,&quot;成功打开后按文件后缀或网页类型保存。&quot;))+
     ranking()+dragLab();
 }
 function suffixAppName(record) {
   return suffixApps[record.defaultApp]?.name || &quot;无关联&quot;;
 }
+const commonSuffixes = new Set([&quot;pdf&quot;,&quot;png&quot;,&quot;jpg&quot;,&quot;txt&quot;,&quot;html&quot;,&quot;md&quot;,&quot;zip&quot;,&quot;docx&quot;]);
+function suffixFacetMatches(record, filter = suffixFilter) {
+  if (suffixFacet===&quot;app&quot;) {
+    return !!record.defaultApp &amp;&amp; (suffixSource===&quot;all&quot; || suffixApps[record.defaultApp]?.origin===suffixSource)
+      &amp;&amp; (filter===&quot;all&quot; || record.defaultApp===filter);
+  }
+  if (suffixFacet===&quot;takeover&quot;) return filter===&quot;all&quot; || record.managed===(filter===&quot;managed&quot;);
+  if (suffixFacet===&quot;unlinked&quot; &amp;&amp; record.defaultApp) return false;
+  if (suffixFacet===&quot;common&quot; &amp;&amp; !commonSuffixes.has(record.id)) return false;
+  return filter===&quot;all&quot; || record.type===filter;
+}
 function matchingSuffixes() {
   const query=suffixQuery.trim().toLowerCase().replace(/^\./,&quot;&quot;);
-  const matchesFacet=record=&gt;{
-    if (suffixFacet===&quot;unlinked&quot;) return !record.defaultApp;
-    if (suffixFacet===&quot;takeover&quot;) return record.managed===(suffixFilter===&quot;managed&quot;);
-    if (suffixFacet===&quot;type&quot;) return suffixFilter===&quot;all&quot; || record.type===suffixFilter;
-    return !!record.defaultApp &amp;&amp; (suffixFilter===&quot;all&quot; || suffixApps[record.defaultApp]?.origin===suffixFilter);
-  };
-  return suffixRecords.filter(record=&gt;matchesFacet(record) &amp;&amp;
+  return suffixRecords.filter(record=&gt;suffixFacetMatches(record) &amp;&amp;
     [record.id,record.hint,suffixAppName(record)].some(value=&gt;value.toLowerCase().includes(query)))
     .sort((a,b)=&gt;a.id.localeCompare(b.id));
 }
+function suffixTabs() {
+  return &#x27;&lt;div class=&quot;suffix-top-tabs&quot;&gt;&#x27;+[[&quot;common&quot;,&quot;常用后缀&quot;],[&quot;app&quot;,&quot;应用&quot;],[&quot;type&quot;,&quot;类型&quot;],[&quot;takeover&quot;,&quot;接管&quot;],[&quot;unlinked&quot;,&quot;无关联&quot;]]
+    .map(([id,label])=&gt;button(label,&quot;suffix-facet:&quot;+id,&#x27;aria-pressed=&quot;&#x27;+(suffixFacet===id)+&#x27;&quot;&#x27;)).join(&quot;&quot;)+&#x27;&lt;/div&gt;&#x27;;
+}
 function suffixNavigation() {
-  const types=[...new Set(suffixRecords.map(record=&gt;record.type))].sort((a,b)=&gt;a.localeCompare(b,&quot;zh-CN&quot;));
-  const facets=[
-    [&quot;app&quot;,&quot;应用&quot;,[[&quot;all&quot;,&quot;全部&quot;],[&quot;system&quot;,&quot;系统&quot;],[&quot;third-party&quot;,&quot;三方&quot;]]],
-    [&quot;type&quot;,&quot;类型&quot;,[[&quot;all&quot;,&quot;全部类型&quot;],...types.map(type=&gt;[type,type])]],
-    [&quot;takeover&quot;,&quot;接管&quot;,[[&quot;managed&quot;,&quot;已接管&quot;],[&quot;unmanaged&quot;,&quot;未接管&quot;]]],
-    [&quot;unlinked&quot;,&quot;无关联&quot;,[]]
-  ];
-  return `&lt;nav class=&quot;suffix-nav&quot; aria-label=&quot;文件后缀筛选&quot;&gt;${facets.map(([id,label,children])=&gt;{
-    const active=suffixFacet===id;
-    const attributes=children.length ? &#x27;aria-expanded=&quot;&#x27;+active+&#x27;&quot;&#x27; : &#x27;aria-pressed=&quot;&#x27;+active+&#x27;&quot;&#x27;;
-    return button(label+(children.length ? &#x27;&lt;span aria-hidden=&quot;true&quot;&gt;&#x27;+(active?&quot;⌄&quot;:&quot;›&quot;)+&#x27;&lt;/span&gt;&#x27; : &quot;&quot;),
-      &quot;suffix-facet:&quot;+id,attributes)
-      + (active &amp;&amp; children.length ? &#x27;&lt;div class=&quot;suffix-children&quot;&gt;&#x27;+children.map(([id,label])=&gt;
-        button(esc(label),&quot;suffix-filter:&quot;+id,&#x27;aria-pressed=&quot;&#x27;+(id===suffixFilter)+&#x27;&quot;&#x27;)).join(&quot;&quot;)+&#x27;&lt;/div&gt;&#x27; : &quot;&quot;);
-  }).join(&quot;&quot;)}&lt;/nav&gt;`;
+  const scoped=suffixRecords.filter(record=&gt;suffixFacetMatches(record,&quot;all&quot;));
+  const types=[...new Set(scoped.map(record=&gt;record.type))].sort((a,b)=&gt;a.localeCompare(b,&quot;zh-CN&quot;));
+  let filters = [[&quot;all&quot;,suffixFacet===&quot;app&quot;?&quot;全部 App&quot;:&quot;全部&quot;]];
+  if (suffixFacet===&quot;app&quot;) {
+    filters.push(...Object.entries(suffixApps).filter(([,app])=&gt;suffixSource===&quot;all&quot; || app.origin===suffixSource)
+      .sort((a,b)=&gt;a[1].name.localeCompare(b[1].name,&quot;zh-CN&quot;))
+      .map(([id,app])=&gt;[id,app.name]));
+  } else if (suffixFacet===&quot;takeover&quot;) {
+    filters.push([&quot;managed&quot;,&quot;已接管&quot;],[&quot;unmanaged&quot;,&quot;未接管&quot;]);
+  } else filters.push(...types.map(type=&gt;[type,type]));
+  const sources=suffixFacet===&quot;app&quot; ? &#x27;&lt;div class=&quot;suffix-top-tabs&quot;&gt;&#x27;+[[&quot;all&quot;,&quot;全部&quot;],[&quot;system&quot;,&quot;系统&quot;],[&quot;third-party&quot;,&quot;三方&quot;]]
+    .map(([id,label])=&gt;button(label,&quot;suffix-source:&quot;+id,&#x27;aria-pressed=&quot;&#x27;+(suffixSource===id)+&#x27;&quot;&#x27;)).join(&quot;&quot;)+&#x27;&lt;/div&gt;&#x27; : &quot;&quot;;
+  const appIcon=id=&gt;suffixApps[id] &amp;&amp; typeof parent.openingIcon===&quot;function&quot; ? &#x27;&lt;img src=&quot;&#x27;+parent.openingIcon(id)+&#x27;&quot; alt=&quot;&quot;&gt; &#x27; : &quot;&quot;;
+  return &#x27;&lt;nav class=&quot;suffix-nav&quot; aria-label=&quot;后缀筛选&quot;&gt;&#x27;+sources+filters.map(([id,label])=&gt;
+    button(appIcon(id)+esc(label)+&#x27; &lt;small class=&quot;suffix-count&quot;&gt;&#x27;+scoped.filter(record=&gt;suffixFacetMatches(record,id)).length+&#x27;&lt;/small&gt;&#x27;,
+      &quot;suffix-filter:&quot;+id,&#x27;aria-pressed=&quot;&#x27;+(suffixFilter===id)+&#x27;&quot;&#x27;)).join(&quot;&quot;)+&#x27;&lt;/nav&gt;&#x27;;
 }
 function suffixRows() {
   return matchingSuffixes().map(record=&gt;`&lt;tr&gt;
@@ -528,7 +550,7 @@ function suffixActions() {
     ${button(&quot;取消接管…&quot;,&quot;restore-suffixes&quot;,selected.some(record=&gt;record.managed)?&quot;&quot;:&quot;disabled&quot;)}`;
 }
 function suffixes() {
-  return `&lt;section class=&quot;section suffix-layout&quot;&gt;${suffixNavigation()}&lt;div class=&quot;settings&quot;&gt;
+  return `${suffixTabs()}&lt;section class=&quot;section suffix-layout&quot;&gt;${suffixNavigation()}&lt;div class=&quot;settings&quot;&gt;
     &lt;div class=&quot;suffix-controls&quot;&gt;&lt;input type=&quot;text&quot; id=&quot;suffix-search&quot; value=&quot;${esc(suffixQuery)}&quot; aria-label=&quot;搜索后缀、类型或默认应用&quot; placeholder=&quot;搜索后缀、类型或默认应用&quot;&gt;&lt;/div&gt;
     &lt;div class=&quot;suffix-list&quot;&gt;&lt;table class=&quot;suffix-table&quot;&gt;&lt;thead&gt;&lt;tr&gt;
       &lt;th scope=&quot;col&quot;&gt;&lt;input type=&quot;checkbox&quot; data-suffix-all aria-label=&quot;全选当前结果&quot;&gt;&lt;/th&gt;
@@ -611,14 +633,28 @@ function scripts() {
       ${button(&quot;模拟打开 3 项&quot;,&quot;run-script&quot;)}
     &lt;/div&gt;&lt;/section&gt;`;
 }
+const demoBrowserWindows={personal:[&quot;需求文档&quot;,&quot;阅读清单&quot;],work:[&quot;项目文档&quot;,&quot;开发参考&quot;],edge:[&quot;工作台&quot;]};
+let profileChecks={};
+function browsers() {
+  return section(&quot;网页链接&quot;,row(&quot;HTTP / HTTPS&quot;, &quot;接管独立于文件后缀。&quot;,button(&quot;接管网页…&quot;,&quot;browser-claim&quot;)+button(&quot;恢复默认浏览器…&quot;,&quot;browser-restore&quot;)))+
+    section(&quot;浏览器扩展&quot;,row(&quot;Chrome / Edge&quot;,&quot;分别在所需身份启用扩展。&quot;,button(&quot;安装扩展…&quot;,&quot;profile-install:personal&quot;))+
+      row(&quot;连接扩展&quot;, &quot;安装后在「权限设置」按身份刷新。&quot;,button(&quot;检查各账号&quot;,&quot;browser-diagnostics&quot;)));
+}
 function permissions() {
   return section(&quot;系统权限&quot;,
-    row(&quot;Openly 辅助功能&quot;,&quot;用于管理应用发起的窗口检测。&quot;,&#x27;&lt;span class=&quot;badge&quot;&gt;示例状态&lt;/span&gt;&#x27;)+
-    row(&quot;Openly Receiver 辅助功能&quot;,&quot;用于接收进程读取和聚焦已有窗口。&quot;,button(&quot;打开系统设置…&quot;,&quot;permissions&quot;))+
-    row(&quot;完全磁盘访问&quot;,&quot;高级模式下读取 Chromium 浏览器身份时可能需要。&quot;,button(&quot;刷新检测&quot;,&quot;probe&quot;)))+
-    &#x27;&lt;div class=&quot;section preview&quot;&gt;&lt;p&gt;极简模式可直接打开文件和链接。预览中的权限状态为示例。&lt;/p&gt;&lt;/div&gt;&#x27;;
+    toggle(&quot;browserAX&quot;,&quot;辅助功能&quot;,&quot;两种浏览器定向来源均不可用时激活真实窗口。&quot;)+
+    toggle(&quot;browserAutomation&quot;,&quot;自动化&quot;,&quot;模拟 Chrome、Edge 和 Safari 的原生窗口读取。&quot;)+
+    row(&quot;完全磁盘访问&quot;,&quot;用于读取浏览器身份。&quot;,button(&quot;刷新检测&quot;,&quot;probe&quot;)))+
+    section(&quot;浏览器扩展与窗口预览&quot;,
+      [[&quot;personal&quot;,&quot;Chrome · 个人&quot;],[&quot;work&quot;,&quot;Chrome · 工作&quot;],[&quot;edge&quot;,&quot;Edge · 工作&quot;]].map(([id,name])=&gt;{
+        const installed=(settings.browserProfiles || {})[id]!==false;
+        const status=profileChecks[id];
+        return row(name,installed ? (status ? status.join(&quot; · &quot;) : &quot;已启用示例扩展，尚未刷新&quot;) : &quot;未安装&quot;,
+          button(installed?&quot;停用示例&quot;:&quot;安装扩展…&quot;,&quot;profile-install:&quot;+id)+
+          button(&quot;刷新状态与窗口&quot;,&quot;profile-refresh:&quot;+id,installed?&quot;&quot;:&quot;disabled&quot;));
+      }).join(&quot;&quot;));
 }
-const screens = {general,routing,suffixes,scripts,permissions};
+const screens = {general,routing,browsers,suffixes,scripts,permissions};
 function render(focusSetting) {
   document.documentElement.dataset.theme=settings.theme;
   document.querySelector(&quot;#theme&quot;).textContent=settings.theme===&quot;dark&quot;?&quot;浅色&quot;:&quot;深色&quot;;
@@ -633,6 +669,34 @@ function render(focusSetting) {
   if (settings.pane===&quot;suffixes&quot;) syncSuffixSelection();
   if (focusSetting) pane.querySelector(`[data-setting=&quot;${focusSetting}&quot;]`)?.focus();
 }
+document.querySelector(&quot;#sidebar-toggle&quot;).onclick=()=&gt;{
+  const sidebar=document.querySelector(&quot;.toolbar&quot;);
+  sidebar.hidden=!sidebar.hidden;
+  sidebar.style.display=sidebar.hidden?&quot;none&quot;:&quot;&quot;;
+};
+document.querySelector(&quot;#close-settings&quot;).onclick=()=&gt;parent.postMessage({kind:&quot;openly-demo-close-settings&quot;},&quot;*&quot;);
+function settingsShortcutTargets(){
+  return {w:document.querySelector(&quot;#close-settings&quot;),f:pane.querySelector(&quot;#suffix-search&quot;),r:pane.querySelector(&#x27;[data-action=&quot;probe&quot;]&#x27;)};
+}
+function settingsShortcutHints(show){
+  document.querySelectorAll(&quot;.settings-hint&quot;).forEach(hint=&gt;hint.remove());
+  if(!show)return;
+  for(const [key,node] of Object.entries(settingsShortcutTargets())){
+    if(!node || node.disabled)continue;
+    const hint=document.createElement(&quot;kbd&quot;);hint.className=&quot;settings-hint&quot;;hint.textContent=key.toUpperCase();
+    if(node.matches(&quot;input&quot;))node.after(hint);else node.append(hint);
+  }
+}
+document.addEventListener(&quot;keydown&quot;,event=&gt;{
+  if(event.key===&quot;Meta&quot;){settingsShortcutHints(true);return;}
+  if(!event.metaKey||event.altKey||event.ctrlKey)return;
+  const button=settingsShortcutTargets()[event.key.toLowerCase()];
+  if(!button)return;
+  event.preventDefault();
+  if(button.matches(&quot;input&quot;))button.focus();else button.click();
+});
+document.addEventListener(&quot;keyup&quot;,event=&gt;{if(event.key===&quot;Meta&quot;||!event.metaKey)settingsShortcutHints(false);});
+window.addEventListener(&quot;blur&quot;,()=&gt;settingsShortcutHints(false));
 function selectPane(id) {
   settings.pane=id;
   save();
@@ -685,16 +749,43 @@ pane.addEventListener(&quot;input&quot;,event=&gt;{
   }
   if (event.target.dataset.args) args[event.target.dataset.args]=event.target.value;
 });
+pane.addEventListener(&quot;contextmenu&quot;,event=&gt;{
+  const id=event.target.closest(&#x27;[data-action^=&quot;suffix-filter:&quot;]&#x27;)?.dataset.action.split(&quot;:&quot;)[1];
+  if (!id || !suffixApps[id]) return;
+  event.preventDefault();
+  const app=suffixApps[id], path=(app.origin===&quot;system&quot;?&quot;/System/Applications/&quot;:&quot;/Applications/&quot;)+app.name+&quot;.app&quot;;
+  suffixDialog.innerHTML=&#x27;&lt;form method=&quot;dialog&quot;&gt;&lt;h3&gt;&#x27;+esc(app.name)+&#x27;&lt;/h3&gt;&lt;p&gt;&#x27;+esc(path)+&#x27;&lt;/p&gt;&lt;div class=&quot;suffix-footer&quot;&gt;&lt;button value=&quot;finder&quot;&gt;在 Finder 中显示&lt;/button&gt;&lt;button value=&quot;close&quot;&gt;完成&lt;/button&gt;&lt;/div&gt;&lt;/form&gt;&#x27;;
+  suffixDialog.onclose=()=&gt;{if(suffixDialog.returnValue===&quot;finder&quot;) note(&quot;模拟在 Finder 中显示 &quot;+path);};
+  suffixDialog.showModal();
+});
 pane.addEventListener(&quot;click&quot;,event=&gt;{
   const id=event.target.closest(&quot;[data-action]&quot;)?.dataset.action;
   if (id?.startsWith(&quot;suffix-facet:&quot;)) {
     suffixFacet=id.split(&quot;:&quot;)[1];
-    suffixFilter=suffixFacet===&quot;takeover&quot;?&quot;managed&quot;:&quot;all&quot;;
+    suffixFilter=&quot;all&quot;;suffixSelected.clear();
     render();pane.querySelector(&#x27;[data-action=&quot;&#x27;+id+&#x27;&quot;]&#x27;).focus();
+  }
+  if (id?.startsWith(&quot;suffix-source:&quot;)) {
+    suffixSource=id.split(&quot;:&quot;)[1];suffixFilter=&quot;all&quot;;suffixSelected.clear();render();
   }
   if (id?.startsWith(&quot;suffix-filter:&quot;)) {
     suffixFilter=id.split(&quot;:&quot;)[1];render();
     pane.querySelector(&#x27;[data-action=&quot;&#x27;+id+&#x27;&quot;]&#x27;).focus();
+  }
+  if (id===&quot;browser-diagnostics&quot;) selectPane(&quot;permissions&quot;);
+  if (id===&quot;browser-claim&quot; || id===&quot;browser-restore&quot;) {
+    settings.webTakeover=id===&quot;browser-claim&quot;;save();note(settings.webTakeover?&quot;已模拟接管网页。&quot;:&quot;已模拟恢复默认浏览器。&quot;);
+  }
+  if (id?.startsWith(&quot;profile-install:&quot;)) {
+    const profile=id.split(&quot;:&quot;)[1];
+    const states=settings.browserProfiles || {};
+    settings.browserProfiles={...states,[profile]:states[profile]===false || settings.pane===&quot;browsers&quot;};
+    delete profileChecks[profile];save();render();
+    note(&quot;已模拟扩展的安装或停用。实际安装需要浏览器确认。&quot;);
+  }
+  if (id?.startsWith(&quot;profile-refresh:&quot;)) {
+    const profile=id.split(&quot;:&quot;)[1]; profileChecks[profile]=demoBrowserWindows[profile] || [];
+    render();note(&quot;已模拟在后台刷新窗口预览。&quot;);
   }
   if (id===&quot;default-suffixes&quot;) chooseSuffixDefaults();
   if (id===&quot;claim-suffixes&quot; || id===&quot;restore-suffixes&quot;) confirmSuffixChange(id===&quot;claim-suffixes&quot;);
@@ -867,13 +958,13 @@ if (embedded) {
       <li>页面仅模拟选择、分组、保存和打开反馈。网页文件选择器仅取得文件名，部分浏览器会把 App 包视为目录。原生应用可使用 Finder 风格的文件面板选取 App 包及可执行文件，并取得完整路径。</li>
       </ul>
       <h3>4. 设置界面</h3>
-      <p><a href="基于A3%5B1%2B3%5D方案的细化设计预览.html#settings-title">在打开面板下方试用联动设置</a></p>
+      <p><a href="%E5%9F%BA%E4%BA%8EA3%5B1%2B3%5D%E6%96%B9%E6%A1%88%E7%9A%84%E7%BB%86%E5%8C%96%E8%AE%BE%E8%AE%A1%E9%A2%84%E8%A7%88.html#settings-title">在打开面板下方试用联动设置</a></p>
       <h4>窗口结构与已有设置</h4>
       <ul>
-      <li>从应用菜单「设置」或按 ⌘, 打开设置窗口。左侧导航固定显示「通用」「打开」「文件后缀」「脚本」「权限」，标出当前面板，标题随面板更新。下次打开恢复上次所在面板。 <a href="https://developer.apple.com/design/human-interface-guidelines/settings">Apple 设置指南</a></li>
+      <li>从应用菜单「设置」或按 ⌘, 打开设置窗口。左侧导航固定显示「通用」「打开」「后缀管理」「脚本」「权限」，标出当前面板，标题随面板更新。下次打开恢复上次所在面板。 <a href="https://developer.apple.com/design/human-interface-guidelines/settings">Apple 设置指南</a></li>
       <li>「通用」保留 Dock 图标、关闭后后台运行、进入轻量模式延时与关闭管理窗口行为。后台运行关闭时禁用轻量模式延时。菜单栏自动显示保持为状态说明。</li>
-      <li>「打开」保留打开接管、单一打开方式直开，并将现有高级页面开关表述为「默认使用高级模式」。该设置决定新弹窗的初始模式，弹窗右上角的分段控件只切换本次模式。</li>
-      <li>「脚本」保留脚本工具配置入口，添加本次参数编辑开关。「权限」分别显示 Openly 与 Receiver 的辅助功能，以及读取 Chromium 身份所用的完全磁盘访问状态。</li>
+      <li>「接管配置」保留打开接管、单一打开方式直开，并将现有高级页面开关表述为「默认使用高级模式」。该设置决定新弹窗的初始模式，弹窗右上角的分段控件只切换本次模式。</li>
+      <li>「脚本」保留脚本工具配置入口，添加本次参数编辑开关。「权限」显示 Openly 的辅助功能、自动化及完全磁盘访问状态。</li>
       <li>设置正文采用分组表单。二元设置使用小尺寸系统开关，排序和延时等多值设置使用系统弹出式选择器。更改即时生效。 <a href="https://developer.apple.com/design/human-interface-guidelines/toggles">Apple 开关指南</a></li>
       </ul>
       <h4>打开项自动分组</h4>
@@ -898,7 +989,7 @@ if (embedded) {
       </ul>
       <h4>拖动后移入新分组</h4>
       <ul>
-      <li>「松手时移入新分组」默认关闭，仅作用于高级模式下的单项拖动。整组拖动仍按同类型合并。</li>
+      <li>「松手时移入新分组」默认开启，仅作用于高级模式下的单项拖动。整组拖动仍按同类型合并。</li>
       <li>拖动距离超过阈值后才显示新分组虚线标签。预览采用 24 点作为初始值，正式实现按鼠标和触控板实测调整。</li>
       <li>拖到兼容的已有组优先移入该组。拖到虚线标签始终可建组。开关开启且虚线标签已出现时，在弹窗空白处松手也可建组。</li>
       <li>短距离拖动、拖到不兼容标签、在弹窗外松手或按 Esc 均取消移动。</li>
@@ -918,7 +1009,7 @@ if (embedded) {
       </ul>
       <h4>脚本高级参数</h4>
       <ul>
-      <li>「允许编辑本次脚本参数」默认关闭。开启后，在提交脚本前为每个待处理项目列出一行参数输入框，预填保存的模板参数。可以逐项追加、删除或修改。</li>
+      <li>「允许编辑本次脚本参数」默认开启。开启后，在提交脚本前为每个待处理项目列出一行参数输入框，预填保存的模板参数。可以逐项追加、删除或修改。</li>
       <li>项目名和选中的可执行文件路径单独显示。启动时以独立参数传入项目路径。临时编辑只作用于本次请求，取消或结束后恢复模板。</li>
       <li>含列表占位符的工具在所有项目使用相同参数时可按批次提交。逐项参数不同时，按参数拆分调用并报告项目结果。设置 demo 只展示参数与提交反馈。</li>
       </ul>
@@ -939,11 +1030,73 @@ if (embedded) {
       <ul>
       <li>弹窗使用一层半透明背景。组标签位于内容区上方，项目列表与打开方式共享同一卡片。窄屏将双栏改为上下排列。</li>
       <li>单项极简模式下，App 网格最多八列，数量包含「自定义」。空间足够时选取行数少于列数且两者最接近的排布，例如九个图标按 4＋4＋1、十个按 4＋4＋2。超出可见区域时纵向滚动。</li>
-      <li>多项弹窗默认更宽，拖动右下角可调整宽高。横向 App 列表按实际容器宽度决定每行数量，最多露出两行，更多 App 可纵向滚动。高级视图的打开目标在横向与纵向布局中均换行。应用或目标区域不横向滚动，组标签保留横向滚动，项目列表保持纵向滚动。</li>
+      <li>多项弹窗默认更宽，拖动右下角可调整宽高。横向 App 列表按实际容器宽度决定每行数量，高级横向视图最多露出两行并在列表内滚动，极简模式使用整窗滚动。高级视图的打开目标在横向与纵向布局中均换行。应用或目标区域不横向滚动，组标签保留横向滚动，项目列表保持纵向滚动。</li>
       <li>预览顶部提供「添加 App」「添加打开选项」「添加 Chrome 账号」，可测试数量和长标题。临时会话仍只有一个默认项。</li>
       <li>主文字和辅助信息使用不同层级的语义色。页面提供深浅色切换，启用系统减少透明度时使用实色背景。</li>
       <li>控件可用 Tab 访问，并显示可见焦点。行内「移动」提供拖放之外的操作路径。图标按钮提供可访问名称，组标签的读屏名称包含当前打开去向。</li>
       </ul>
+      <h3>7. 本轮定稿</h3>
+      <h4>打开窗口与键盘</h4>
+      <ul>
+      <li>多开窗口默认居中，宽度约为此前近满屏布局的 70%，高度约为 80%。保留最小可用尺寸和拖拽缩放。单开维持紧凑布局。</li>
+      <li>极简模式用整窗纵向滚动。App 网格随窗口宽度换行，无独立高度限制。Tab 在 App 间移动，回车直接打开当前聚焦 App 对应的单项或当前组。</li>
+      <li>高级横向视图让 App 网格和打开方式各自滚动。App 区最多露出两行，预留打开选项空间，用明显分割线划分两区；存在更多 App 时提示继续滚动。</li>
+      <li>单开高级模式中，Tab 先在 App 间切换。App 获得焦点后按回车，等高级选项读取完成。只有一个可用选项时直接打开；多个时聚焦第一项，Tab 切换，回车打开。横排跨浏览器身份时同步选中对应身份。选项键盘焦点用浅色底区分。</li>
+      <li>App 列表使用更大的图标和按钮点击区域；高级打开选项被选中时显示系统强调色底，键盘焦点使用浅色底。</li>
+      <li>⌘W 关闭当前设置或打开窗口。多开关闭时仍需确认，防止误清队列。⌘F 聚焦搜索，⌘R 刷新当前窗口数据。</li>
+      </ul>
+      <h4>队列与提交</h4>
+      <ul>
+      <li>「接管配置」默认开启「合并相同打开请求」。开启后，相同本地路径或链接集中为一行，并在标题旁显示 ×N；次数为 1 时隐藏角标。点击角标可编辑正整数。关闭开关只影响新请求，新进的重复项各自排队。</li>
+      <li>单开标题和多开每行都支持右键。菜单提供查看原路径或链接、修改打开次数和移除。文件项另有 Finder 定位。移动、合并、切换模式或自动分组时保留单项的次数。</li>
+      <li>多开右侧按钮组从左到右排列「全部默认打开」「打开选中」「打开本组 ×N」「全部打开 ×N」。无分组时隐藏打开本组。分组控制仍在底栏左侧。</li>
+      <li>「全部默认打开」按每项的文件类型或 HTTP/HTTPS 协议读取默认 App。已接管项使用保存的默认 App，显式交给该 App，避免再次触发 Openly。保留系统接管设置和请求次数。失败项及未完成次数留在队列；没有默认 App 的项目显示原因。</li>
+      <li>正常系统打开由已接管的类型进入 Openly。手动在「打开方式」中选择 Openly 也能提交项目。</li>
+      </ul>
+      <h4>设置、默认 App 与权限</h4>
+      <ul>
+      <li>「打开」更名为「接管配置」。默认模式为高级、纵向，自动分组关闭，允许拖动松手建组和编辑脚本参数，排序按最近打开。默认 App 优先默认开启，走接管前或最新指定的默认 App。其图标右上角显示「默认」，关闭优先后角标仍在。</li>
+      <li>设置侧栏切换始终位于工具栏左端，收起与展开使用同一按钮。「后缀管理」顶部依次提供常用后缀、应用、类型、接管、无关联。应用内有全部、系统、三方三个子标签，左侧第一项为全部 App。其它子类在左侧直接列出，右侧展示后缀表。</li>
+      <li>左侧筛选行右端显示对应后缀数。App 行显示图标，右键可查看完整路径或在 Finder 定位。默认 App 和接管状态分别操作；接管期间可更换默认 App，取消接管会恢复到最新指定的默认 App。无法恢复时需先指定可用默认 App。</li>
+      <li>「浏览器接管」集中管理 HTTP/HTTPS 接管、恢复浏览器和扩展连接。安装入口打开对应浏览器的扩展管理页，并复制扩展文件夹路径。浏览器内仍需确认加载。扩展 ID 不完整时，连接按钮旁显示原因。</li>
+      <li>「权限设置」按浏览器显示 macOS 自动化状态。扩展诊断按 Chrome、Edge 等浏览器身份逐项安装、刷新和预览真实窗口。相同浏览器加载相同扩展时通常只注册一次 ID，每个需要识别的身份分别启用。</li>
+      <li>浏览器窗口顺序使用扩展、macOS 自动化、辅助功能。扩展识别出的窗口排在对应身份的默认、新窗口、无痕窗口后；临时会话只有默认。自动化可按窗口 ID 精确定向打开，无法确认身份的窗口归入「账号未识别」。跨来源以进程 ID 与窗口 ID 去重。前两种没有窗口时，辅助功能先确认窗口获得焦点，再交给浏览器默认打开。</li>
+      <li>扩展在后台刷新已有窗口的身份，避免把打开面板盖住。本地 HTML 可交给选中的浏览器窗口；普通窗口在扩展明确未完成任何项时可用已授权的自动化重试。Safari 可作为网页目标。VS Code 先读取真实辅助功能窗口，可单独重新读取；确认焦点后用 <code>code --reuse-window</code> 打开。诊断记录来源、数量、耗时、错误和失焦，不记录网址、浏览器窗口标题或账号邮箱。</li>
+      <li>Openly 主进程负责接收和路由，项目不再包含 Receiver。浏览器桥接由扩展按需启动。</li>
+      </ul>
+      <h4>固定快捷键与 ⌘ 提示</h4>
+      <p>按住 ⌘ 时，仅当前窗口里可执行的按钮显示小型字母提示，松开即消失。提示与实际快捷键共用映射；使用系统强调色与浅色底，保持文字对比。不能执行的操作隐藏提示。Demo 演示以下映射，其中原生已实现的系统快捷键见本章前文，其余为设计方案。</p>
+      <table>
+      <thead>
+      <tr>
+      <th>位置</th>
+      <th>操作与字母</th>
+      </tr>
+      </thead>
+      <tbody>
+      <tr>
+      <td>打开窗口</td>
+      <td>W 关闭、F 搜索、R 刷新、M 切换极简／高级、V 切换横排／纵排、B 浏览器窗口</td>
+      </tr>
+      <tr>
+      <td>多开底栏</td>
+      <td>D 全部默认打开、O 打开选中、G 打开本组、A 全部打开、U 自动分组／取消分组</td>
+      </tr>
+      <tr>
+      <td>App 区</td>
+      <td>K 自定义打开方式、T 脚本工具</td>
+      </tr>
+      <tr>
+      <td>待打开项</td>
+      <td>L 在 Finder 定位、P 查看原路径、E 修改次数、X 移除，仅对当前项生效</td>
+      </tr>
+      <tr>
+      <td>设置窗口</td>
+      <td>W 关闭、F 搜索、R 刷新；保留系统编辑快捷键</td>
+      </tr>
+      </tbody>
+      </table>
+      <p>动态 App、身份、窗口和组使用 Tab、方向键与回车，避免因排序变化而给同一个 App 分配不同的固定字母。输入框、编辑区和弹窗优先使用其原生编辑与确认键；在输入框里 ⌘A、⌘X 保留全选和剪切。⌘Q 保留系统退出行为。</p>
     </div>
   </article>
 </main>
@@ -997,7 +1150,7 @@ const debugColors = ["#3762af","#287361","#8b4a74","#45546f"];
 let advancedLayout;
 let grouped = true;
 let groupingOverridden = false;
-const settingsPrefs = {autoGroup:true,advanced:false,takeover:true,single:true,sort:"recent",remember:true,dropNew:false,editArgs:false,view:"horizontal"};
+const settingsPrefs = {autoGroup:false,advanced:true,takeover:true,single:true,sort:"recent",remember:true,dropNew:true,editArgs:true,view:"vertical",mergeRepeated:true,defaultFirst:true,browserAutomation:true,browserAX:true};
 try { Object.assign(settingsPrefs,JSON.parse(localStorage.getItem("openly-a3-settings-demo-v1") || "{}")); } catch {}
 let settingsTools = [];
 let suffixRecords = [];
@@ -1014,11 +1167,13 @@ const itemCount = () => groups.reduce((total,group)=>total+group.items.length,0)
 const typeKey = group => group.types.join(",");
 const recent = group => (history[typeKey(group)] || []).filter(entry=>settingsPrefs.remember || !entry.choice);
 const canEditGroups = () => advanced && grouped;
+const times = item => item?.[3] || 1;
+const totalTimes = items => items.reduce((total,item)=>total+times(item),0);
 const groupForItem = id => groups.find(group=>group.items.some(item=>item[0]===id));
-const handlesType = type => settingsPrefs.takeover && suffixRecords.find(record=>record.id===type)?.managed!==false;
+const handlesType = type => settingsPrefs.takeover && (type!=="url" || settingsPrefs.webTakeover!==false) && suffixRecords.find(record=>record.id===type)?.managed!==false;
 function suffixDefaultApp(type) {
   const app=suffixRecords.find(record=>record.id===type)?.defaultApp;
-  return app && Object.hasOwn(names,app) ? app : undefined;
+  return app && Object.hasOwn(names,app) ? app : type==="url" ? "safari" : undefined;
 }
 function bypassMessage(type) {
   const record=suffixRecords.find(record=>record.id===type);
@@ -1161,8 +1316,8 @@ function itemView(item) {
   const moveLabel = esc("移动 " + name);
   const state = grouped ? null : route(groupForItem(id));
   const method = state ? esc(openingName(state.app,state.choice)) : "";
-  return `<div class="item"${canEditGroups() ? ` draggable="true" data-drag="${id}"` : ""}>
-    ${canEditGroups() ? '<span class="grip" aria-hidden="true" title="拖动以移动项目">⠿</span>' : ""}${row}
+  return `<div class="item" data-item-id="${id}"${canEditGroups() ? ` draggable="true" data-drag="${id}"` : ""}>
+    ${canEditGroups() ? '<span class="grip" aria-hidden="true" title="拖动以移动项目">⠿</span>' : ""}${row}${countBadge(item)}
     <div class="item-actions">
       ${item[2] === "url" ? "" : locateButton(item)}
       ${canEditGroups() ? button("⇄","move:"+id,`aria-label="${moveLabel}" title="${moveLabel}"`,"icon") : ""}
@@ -1177,12 +1332,15 @@ function locateButton(item) {
   const label = esc("在访达中定位 " + item[1]);
   return button("⌖","locate:"+item[0],`aria-label="${label}" title="${label}&#10;${esc(itemPath(item))}"`,"icon");
 }
+function countBadge(item) {
+  return times(item)>1 ? button("×"+times(item),"count:"+item[0],'title="修改打开次数"',"button count-button") : "";
+}
 function singleTarget(item) {
   const name = esc(item[1]);
-  if (item[2] === "url") return `<div class="single-target"><span title="${name}">${name}</span></div>`;
+  if (item[2] === "url") return `<div class="single-target" data-item-id="${item[0]}"><span title="${name}">${name}</span>${countBadge(item)}</div>`;
   const path = esc(itemPath(item));
-  return `<div class="single-target">
-    ${locateButton(item)}<span class="parent" title="${path}">~/Downloads/</span><strong title="${path}">${name}</strong></div>`;
+  return `<div class="single-target" data-item-id="${item[0]}">
+    ${locateButton(item)}<span class="parent" title="${path}">~/Downloads/</span><strong title="${path}">${name}</strong>${countBadge(item)}</div>`;
 }
 function openingCandidates(group) {
   const state = route(group);
@@ -1205,12 +1363,13 @@ function openingCandidates(group) {
       default: return rank(a)-rank(b);
     }
   };
-  return [...candidates].sort((a,b)=>byPreference(a,b) ||
+  return [...candidates].sort((a,b)=>(settingsPrefs.defaultFirst ? Number(b[0]===defaultApp)-Number(a[0]===defaultApp) : 0) || byPreference(a,b) ||
     openingName(...a).localeCompare(openingName(...b),"zh-CN"));
 }
 function appCard(id,choice) {
   const name = esc(openingName(id,choice));
-  return button(`<span class="app-art"><img src="${openingIcon(id,choice)}" alt="" draggable="false"></span><span class="app-name">${name}</span>`,
+  const badge=id===suffixDefaultApp(current()?.types[0]) ? '<small class="app-default">默认</small>' : "";
+  return button(`<span class="app-art">${badge}<img src="${openingIcon(id,choice)}" alt="" draggable="false"></span><span class="app-name">${name}</span>`,
     "app:"+id,pressed(id===route().app) + ` title="${name}"`,"app");
 }
 function customCard() {
@@ -1252,11 +1411,20 @@ const appGridObserver = new ResizeObserver(entries=>entries.forEach(({target})=>
   fitGridPanel(target);
   layoutAppGrid(target);
 }));
+function browserProfiles() {
+  const named=profiles.map(profile=>({...profile,windows:(settingsPrefs.browserProfiles || {})[profile.id]===false ? [] : profile.windows}));
+  const hasExtensionWindows=named.some(profile=>profile.windows.length);
+  const missing=profiles.some(profile=>(settingsPrefs.browserProfiles || {})[profile.id]===false);
+  if (settingsPrefs.browserAutomation && missing) named.push({id:"native",name:"账号未识别",detail:"macOS 自动化",initial:"自",color:"#d6e5f4",windows:["自动化窗口"],fallback:true});
+  else if (!hasExtensionWindows && settingsPrefs.browserAX) named.push({id:"ax",name:"辅助功能窗口",detail:"先激活再打开",initial:"辅",color:"#eae3d2",windows:["尝试打开"],fallback:true});
+  return named;
+}
 function browserTargets(profile) {
-  return profile.temporary ? ["默认"] : ["默认","新窗口","无痕窗口",...profile.windows];
+  return profile.fallback ? profile.windows : profile.temporary ? ["默认"] : ["默认","新窗口","无痕窗口",...profile.windows];
 }
 function browserSelection(state) {
-  const profile = profiles.find(profile=>profile.id===state.profile) || profiles[0];
+  const all = browserProfiles();
+  const profile = all.find(profile=>profile.id===state.profile) || all[0];
   const available = browserTargets(profile);
   return {profile,target:available.includes(state.window) ? state.window : available[0]};
 }
@@ -1268,7 +1436,7 @@ function browserButtons(profile, vertical=false) {
   const selected=browserSelection(state);
   return `<div class="destinations">${browserTargets(profile).map(target=>{
     const label = profile.windows.includes(target) ? "窗口·"+target : target;
-    const action = vertical ? "browser:"+profile.id+":"+target : "window:"+target;
+    const action = "browser:"+profile.id+":"+target;
     return button(esc(label),action,pressed(state.app==="chrome" && selected.profile.id===profile.id && target===selected.target)
       + ` aria-label="${esc(profile.name+" "+label)}"`,"choice");
   }).join("")}</div>`;
@@ -1276,7 +1444,7 @@ function browserButtons(profile, vertical=false) {
 function browserDetails() {
   const {profile} = browserSelection(route());
   return `<section class="profile-board"><h3>Chrome 身份</h3>
-    <div class="profile-cards">${profiles.map(p => button(
+    <div class="profile-cards">${browserProfiles().map(p => button(
       `${avatar(p)}<strong>${p.name}</strong>` +
       (p.temporary ? "" : `<small>${p.detail} · ${p.windows.length} 个窗口</small>`),
       "profile:"+p.id,pressed(p.id===profile.id),"profile"
@@ -1328,7 +1496,7 @@ function verticalApplications() {
   const rows = openingCandidates(current()).map(([app,choice])=>{
     let targets;
     if (app==="chrome") {
-      targets=profiles.map(profile=>`<div class="identity-row" data-identity="${profile.id}">
+      targets=browserProfiles().map(profile=>`<div class="identity-row" data-identity="${profile.id}">
         <span class="identity-name">${avatar(profile)}${profile.name}</span>${browserButtons(profile,true)}</div>`).join("");
     } else if (app==="tool") targets=scriptDetails(true);
     else if (choice) targets=customDetails(choice,app);
@@ -1340,12 +1508,13 @@ function verticalApplications() {
 }
 function openingSection(title = "") {
   const controls = advanced ? `<div class="view-control" role="group" aria-label="高级打开方式视图">
+    ${button("浏览器窗口","browser-overview",'title="检查浏览器窗口"',"icon")}
     ${[["horizontal","▦","横向视图"],["vertical","☷","纵向视图"]].map(([id,glyph,label])=>
       button(glyph,"view:"+id,pressed(openingView===id)+` aria-label="${label}" title="${label}"`,"icon")
     ).join("")}</div>` : "";
   const heading = title || controls ? `<div class="route-heading">${title ? "<h3>"+title+"</h3>" : ""}${controls}</div>` : "";
   return `<section class="route" aria-label="打开方式">${heading}
-    ${advanced && openingView==="vertical" ? verticalApplications() : applicationStrip()+appDetails()}</section>`;
+    ${advanced && openingView==="vertical" ? verticalApplications() : applicationStrip()+(advanced ? '<div class="app-divider" aria-hidden="true"></div>' : "")+appDetails()}</section>`;
 }
 function render(focus) {
   const group = current();
@@ -1353,8 +1522,10 @@ function render(focus) {
   const total = itemCount();
   const single = total === 1;
   const sizeClass = single ? " single"+(advanced ? "" : " balanced") : total>1 ? " multi" : "";
-  preview.innerHTML = `<section class="panel${sizeClass}${total>1 && !grouped ? " ungrouped" : ""}" aria-label="Openly 路由选择器">
+  preview.innerHTML = `<section class="panel ${advanced ? (openingView==="horizontal" ? "advanced-horizontal" : "advanced") : "simple"}${sizeClass}${total>1 && !grouped ? " ungrouped" : ""}" aria-label="Openly 路由选择器">
     <div class="top">${single ? singleTarget(group.items[0]) : "<h2>"+total+" 个项目</h2>"}<span class="spacer"></span>
+      ${button("⌕","search",'title="搜索" aria-label="搜索"',"icon")}
+      ${button("×","close-window",'title="关闭窗口" aria-label="关闭窗口"',"icon")}
       ${button("↻","refresh",'title="刷新" aria-label="刷新"',"icon")}
       <fieldset class="mode-control" aria-label="打开模式">
         <label><input type="radio" name="route-mode" data-mode="simple"${advanced ? "" : " checked"}><span>极简</span></label>
@@ -1371,9 +1542,10 @@ function render(focus) {
     <div class="footer">
       ${button(grouped ? "取消分组" : "自动分组",grouped ? "ungroup" : "regroup","","button group-action")}
       <div class="footer-actions">
+      ${button("全部默认打开","submit:defaults")}
       ${button("打开选中","submit:selected",selectedID?"":"disabled")}
-      ${grouped ? button("打开本组 ×"+group.items.length,"submit:group","","button primary") : ""}
-      ${button("全部打开 ×"+total,"submit:all")}</div></div>
+      ${grouped ? button("打开本组 ×"+totalTimes(group.items),"submit:group","","button primary") : ""}
+      ${button("全部打开 ×"+totalTimes(groups.flatMap(group=>group.items)),"submit:all")}</div></div>
       <button type="button" class="resize-window" data-resize aria-label="调整窗口大小" title="拖动调整窗口大小">◢</button>`}
   </section>`;
   if (total>1 && panelSize) setPanelSize(preview.querySelector(".panel"),panelSize.width,panelSize.height);
@@ -1384,9 +1556,12 @@ function render(focus) {
   if (strip) {
     fitGridPanel(strip);
     layoutAppGrid(strip);
+    const divider=preview.querySelector(".app-divider");
+    if(divider&&strip.scrollHeight>strip.clientHeight+1){divider.textContent="↓ 向下滚动查看更多 App";divider.removeAttribute("aria-hidden");}
     appGridObserver.observe(strip);
   }
   if (focus) Array.from(preview.querySelectorAll("[data-action]")).find(el=>el.dataset.action===focus)?.focus();
+  if (showingShortcuts) setShortcutHints(true);
 }
 function openMove(ids) {
   if (!canEditGroups()) return;
@@ -1467,9 +1642,10 @@ function editCommands(commands, scopeID, focus) {
   dialog.showModal();
 }
 function submitOpening(scopeID, focus, args) {
-  const scope = scopeID === "all" ? orderedGroups() : [current()];
+  const useDefaults = scopeID==="defaults";
+  const scope = scopeID === "all" || useDefaults ? orderedGroups() : [current()];
   const itemsFor = group=>scopeID === "selected" ? selectedItems([selectedID]) : group.items;
-  if (settingsPrefs.editArgs && !args) {
+  if (!useDefaults && settingsPrefs.editArgs && !args) {
     const commands = scope.flatMap(group=>{
       const items = itemsFor(group);
       const command = commandFor(group,items);
@@ -1480,14 +1656,21 @@ function submitOpening(scopeID, focus, args) {
   const opened = new Set();
   const requests = scope.map(group=>{
     const items = itemsFor(group);
+    if (useDefaults) return items.map(item=>{
+      const app=suffixDefaultApp(item[2]);
+      if (app) opened.add(item[0]);
+      return item[1]+" ×"+times(item)+" → "+(app ? names[app] : "未设置默认 App，保留在队列");
+    }).join("；");
     const target = routeLabel(group,items);
     if (target) items.forEach(item=>opened.add(item[0]));
     const edited = args && items.filter(item=>Object.hasOwn(args,item[0])).map(item=>item[1]+" "+args[item[0]]).join("、");
-    return target ? `${items.length} 项 → ${target}${edited ? "（"+edited+"）" : ""}` : `${groupLabel(group)} 缺少可用脚本工具`;
+    return target ? `${totalTimes(items)} 项 → ${target}${edited ? "（"+edited+"）" : ""}` : `${groupLabel(group)} 缺少可用脚本工具`;
   });
   const counted = new Set();
-  for (const group of scope.filter(group=>group.id!==groupID)) rememberOpening(group,itemsFor(group),counted);
-  rememberOpening(current(),itemsFor(current()),counted);
+  if (!useDefaults) {
+    for (const group of scope.filter(group=>group.id!==groupID)) rememberOpening(group,itemsFor(group),counted);
+    rememberOpening(current(),itemsFor(current()),counted);
+  }
   try { localStorage.setItem("openly-a3-open-history",JSON.stringify(history)); } catch {}
   if (opened.size) {
     const previousOrder = orderedGroups();
@@ -1511,6 +1694,7 @@ function submitOpening(scopeID, focus, args) {
   tell("模拟打开 · "+requests.join("；"));
 }
 document.querySelector('[data-demo="settings"]').onclick=()=>{
+  document.querySelector(".settings-preview").hidden=false;
   settingsFrame.contentWindow.postMessage({kind:"openly-settings-pane",pane:"scripts"},"*");
   document.querySelector("#settings-title").scrollIntoView({block:"start"});
 };
@@ -1571,6 +1755,15 @@ function addExample(type,name) {
     tell(name+" · "+bypassMessage(type));
     return;
   }
+  if (settingsPrefs.mergeRepeated) {
+    const existing=groups.flatMap(group=>group.items).find(item=>item[1]===name && item[2]===type);
+    if (existing) {
+      existing[3]=times(existing)+1;
+      const saved=advancedLayout?.groups.flatMap(group=>group.items).find(item=>item[0]===existing[0]);
+      if (saved) saved[3]=existing[3];
+      render();tell("已合并 "+name+" ×"+times(existing));return;
+    }
+  }
   const item = ["example-"+ ++counter,name,type];
   if (groups.length===0) {
     advanced = settingsPrefs.advanced;
@@ -1603,6 +1796,10 @@ document.querySelector('[data-demo="add-file"]').onclick=()=>{
   addExample(type,`${name}-${counter+1}.${type}`);
 };
 document.querySelector('[data-demo="add-web"]').onclick=()=>addExample("url","https://example.org/page-"+(counter+1));
+document.querySelector('[data-demo="repeat"]').onclick=()=>{
+  const item=groupForItem(selectedID)?.items.find(item=>item[0]===selectedID) || current()?.items[0];
+  if (item) addExample(item[2],item[1]);
+};
 function debugAppImage(number,color) {
   const canvas=document.createElement("canvas");
   canvas.width=canvas.height=96;
@@ -1719,6 +1916,7 @@ function rebuildGroups(shouldGroup) {
 window.addEventListener("message",event=>{
   if (event.source!==settingsFrame.contentWindow) return;
   const message = event.data;
+  if (message?.kind==="openly-demo-close-settings") { document.querySelector(".settings-preview").hidden=true; return; }
   if (message?.kind==="openly-settings-size" && Number.isFinite(message.height)) {
     settingsFrame.style.height = Math.max(150,Math.ceil(message.height))+"px";
     return;
@@ -1748,6 +1946,171 @@ preview.addEventListener("change",event=>{
   preview.querySelector("[data-mode]:checked").focus();
   tell(advanced ? "已切换到高级模式。" : "已切换到极简模式。");
 });
+function showSearch() {
+  const existing=preview.querySelector(".quick-search");
+  if(existing){existing.focus();return;}
+  const input=document.createElement("input");
+  input.placeholder="搜索 App";
+  input.className="quick-search";
+  preview.querySelector(".top").append(input);
+  input.addEventListener("input",()=>{
+    const query=input.value.trim().toLowerCase();
+    preview.querySelectorAll('button[data-action^="app:"]').forEach(button=>{
+      const visible=button.textContent.toLowerCase().includes(query);
+      const row=button.closest(".vertical-row") || button;
+      row.hidden=!visible;
+      row.style.display=visible?"":"none";
+    });
+  });
+  input.focus();
+}
+function removeItems(ids){
+  const removed=new Set(ids);
+  const filter=(list,routeTable)=>list.filter(group=>{
+    group.items=group.items.filter(item=>!removed.has(item[0]));
+    if(group.items.length)return true;
+    delete routeTable[group.id];return false;
+  });
+  groups=filter(groups,routes);
+  if(advancedLayout) advancedLayout.groups=filter(advancedLayout.groups,advancedLayout.routes);
+  if(!current()) groupID=orderedGroups()[0]?.id;
+  if(!current()?.items.some(item=>item[0]===selectedID)) selectedID=current()?.items[0]?.[0];
+  render();
+}
+function showItemDetails(id,action){
+  const item=groupForItem(id)?.items.find(item=>item[0]===id);
+  if(!item)return;
+  if(action==="locate"){if(item[2]!=="url")tell("模拟在 Finder 中显示 "+itemPath(item));return;}
+  if(action==="remove"){removeItems([id]);return;}
+  if(action==="path"){
+    dialog.innerHTML='<form method="dialog"><h2>原路径或链接</h2><p class="mono">'+esc(itemPath(item))+'</p><div class="dialog-actions"><button>完成</button></div></form>';
+  } else if(action==="count") {
+    dialog.innerHTML='<form><h2>修改打开次数</h2><label>'+esc(item[1])+' <input type="number" min="1" step="1" required value="'+times(item)+'"></label><div class="dialog-actions"><button type="button" data-dialog-cancel>取消</button><button type="submit">保存</button></div></form>';
+    dialog.querySelector("[data-dialog-cancel]").onclick=()=>dialog.close();
+    dialog.querySelector("form").onsubmit=event=>{
+      event.preventDefault();
+      const value=Number(dialog.querySelector("input").value);
+      if(!Number.isSafeInteger(value)||value<1)return;
+      item[3]=value;
+      const saved=advancedLayout?.groups.flatMap(group=>group.items).find(entry=>entry[0]===id);
+      if(saved)saved[3]=value;
+      dialog.close();render(value>1?"count:"+id:undefined);
+    };
+  } else {
+    const actions=[["path","查看原路径…"],...(item[2]!=="url"?[["locate","在 Finder 中定位"]]:[]),["count","修改打开次数…"],["remove","移除"]];
+    dialog.innerHTML='<div><h2>'+esc(item[1])+'</h2><div class="dialog-actions">'+actions.map(([value,label])=>'<button data-item-command="'+value+'">'+label+'</button>').join("")+'<button data-item-command="cancel">取消</button></div></div>';
+    dialog.querySelectorAll("[data-item-command]").forEach(button=>button.onclick=()=>{
+      dialog.close();
+      if(button.dataset.itemCommand!=="cancel")showItemDetails(id,button.dataset.itemCommand);
+    });
+  }
+  dialog.showModal();
+  if(showingShortcuts)setShortcutHints(true);
+  if(action==="count")dialog.querySelector("input").select();
+}
+preview.addEventListener("contextmenu",event=>{
+  const item=event.target.closest("[data-item-id]");
+  if(!item)return;
+  event.preventDefault();showItemDetails(item.dataset.itemId,"menu");
+});
+function demoOptionActions(app){
+  if(app==="chrome")return browserProfiles().flatMap(profile=>browserTargets(profile).map(target=>"browser:"+profile.id+":"+target));
+  if(app==="tool")return [];
+  return appTargetOptions(app).map(target=>"app-target:"+(openingView==="vertical"?app+":":"")+target);
+}
+function focusDemoAction(action){
+  if(openingView==="horizontal"&&action.startsWith("browser:"))route().profile=action.split(":")[1];
+  render(action);
+}
+function handleDemoNavigation(event){
+  const target=event.target.closest("button[data-action]");
+  if(!target||event.metaKey||event.altKey||event.ctrlKey||!["Enter","Tab"].includes(event.key))return false;
+  const action=target.dataset.action;
+  const direction=event.shiftKey?-1:1;
+  if(target.classList.contains("app")){
+    if(event.key==="Tab"){
+      const apps=[...preview.querySelectorAll(".app[data-action]")].filter(app=>app.offsetParent!==null&&!app.disabled);
+      if(!apps.length)return false;
+      event.preventDefault();apps[(apps.indexOf(target)+direction+apps.length)%apps.length].focus();return true;
+    }
+    if(!action.startsWith("app:"))return false;
+    event.preventDefault();
+    const app=action.slice(4);
+    if(!advanced){target.click();if(itemCount()>1&&app!=="tool")submitOpening("group",action);return true;}
+    if(itemCount()!==1||app==="tool"){target.click();return true;}
+    chooseApp(app);
+    const choices=demoOptionActions(app);
+    if(choices.length){
+      focusDemoAction(choices[0]);
+      if(choices.length===1)preview.querySelectorAll("[data-action]").forEach(button=>{if(button.dataset.action===choices[0])button.click();});
+    } else render(action);
+    return true;
+  }
+  if(advanced&&itemCount()===1&&/^(browser:|app-target:)/.test(action)){
+    event.preventDefault();
+    if(event.key==="Enter")target.click();
+    else {
+      const app=route().app, choices=demoOptionActions(app), index=choices.indexOf(action);
+      if(index===0&&direction<0)focusDemoAction("app:"+app);
+      else if(index>=0)focusDemoAction(choices[(index+direction+choices.length)%choices.length]);
+    }
+    return true;
+  }
+  return false;
+}
+function closeDemoWindow(){
+  if(itemCount()<=1){removeItems(groups.flatMap(group=>group.items.map(item=>item[0])));return;}
+  dialog.innerHTML='<form method="dialog"><h2>关闭打开面板？</h2><p>尚有待打开项目。</p><div class="dialog-actions"><button value="keep">继续选择</button><button value="close">关闭面板</button></div></form>';
+  dialog.onclose=()=>{if(dialog.returnValue==="close")removeItems(groups.flatMap(group=>group.items.map(item=>item[0])));dialog.onclose=null;};
+  dialog.showModal();
+}
+const fixedDemoKeys={r:"refresh",f:"search",d:"submit:defaults",o:"submit:selected",g:"submit:group",a:"submit:all",k:"choose-custom",t:"app:tool"};
+function shortcutTargets(){
+  if(dialog.open){
+    return Object.fromEntries(Object.entries({p:"path",l:"locate",e:"count",x:"remove"}).map(([key,action])=>
+      [key,dialog.querySelector('[data-item-command="'+action+'"]')]));
+  }
+  const visible=selector=>[...preview.querySelectorAll(selector)].find(node=>!node.disabled&&node.offsetParent!==null);
+  const targets={};
+  for(const [key,action] of Object.entries(fixedDemoKeys)) {
+    const node=visible('[data-action="'+action+'"]');if(node)targets[key]=node;
+  }
+  targets.u=visible('[data-action="regroup"],[data-action="ungroup"]');
+  targets.m=visible('[data-mode]:not(:checked) + span');
+  targets.v=visible('[data-action^="view:"][aria-pressed="false"]');
+  targets.b=visible('[data-action="browser-overview"]');
+  targets.w=visible('[data-action="close-window"]');
+  const item=selectedID || current()?.items[0]?.[0];
+  if(item) targets.l=visible('[data-action="locate:'+item+'"]');
+  return targets;
+}
+function setShortcutHints(show){
+  document.querySelectorAll(".shortcut-hint").forEach(node=>node.remove());
+  if(!show)return;
+  for(const [key,node] of Object.entries(shortcutTargets())){
+    if(!node)continue;
+    node.classList.add("has-hint");
+    const hint=document.createElement("kbd");
+    hint.className="shortcut-hint";hint.textContent=key.toUpperCase();hint.ariaHidden="true";
+    node.append(hint);
+  }
+}
+let showingShortcuts=false;
+document.addEventListener("keydown",event=>{
+  if(event.key==="Meta"){showingShortcuts=true;setShortcutHints(true);return;}
+  if(!event.metaKey||event.altKey||event.ctrlKey)return;
+  const key=event.key.toLowerCase();
+  const editing=event.target.closest("input,textarea,[contenteditable]");
+  if(editing&&!["w","f","r"].includes(key))return;
+  const target=shortcutTargets()[key];
+  if(target){event.preventDefault();target.click();return;}
+  if(dialog.open)return;
+  const item=selectedID || current()?.items[0]?.[0];
+  const request={p:"path",e:"count",x:"remove"}[key];
+  if(request&&item){event.preventDefault();showItemDetails(item,request);}
+});
+document.addEventListener("keyup",event=>{if(event.key==="Meta"||!event.metaKey){showingShortcuts=false;setShortcutHints(false);}});
+window.addEventListener("blur",()=>{showingShortcuts=false;setShortcutHints(false);});
 function chooseApp(id) {
   const state=route();
   state.explicit=true;
@@ -1805,7 +2168,7 @@ preview.addEventListener("click",event=>{
       if (itemCount() === 1 && !advanced && id !== "tool") {submitOpening("group",action);return;}
       break;
     case "profile": {
-      const profile=profiles.find(profile=>profile.id===id);
+      const profile=browserProfiles().find(profile=>profile.id===id);
       if (profile && profile.id!==browserSelection(route()).profile.id) chooseBrowserTarget(profile,browserTargets(profile)[0]);
       break;
     }
@@ -1816,7 +2179,7 @@ preview.addEventListener("click",event=>{
       break;
     }
     case "browser": {
-      const profile=profiles.find(profile=>profile.id===id);
+      const profile=browserProfiles().find(profile=>profile.id===id);
       const destination=parts.join(":");
       if (!profile || !browserTargets(profile).includes(destination)) return;
       chooseBrowserTarget(profile,destination);
@@ -1833,6 +2196,10 @@ preview.addEventListener("click",event=>{
       chooseApp("tool").tool=id;
       if (itemCount() === 1) {submitOpening("group",action);return;}
       break;
+    case "close-window":closeDemoWindow();return;
+    case "browser-overview":document.querySelector(".settings-preview").hidden=false; settingsFrame.contentWindow.postMessage({kind:"openly-settings-pane",pane:"permissions"},"*"); document.querySelector("#settings-title").scrollIntoView({block:"start"});return;
+    case "count":showItemDetails(id,"count");return;
+    case "search":showSearch();return;
     case "refresh":tell("模拟刷新完成，已保留分组与打开方式。");break;
     case "submit":submitOpening(id,action);return;
   }
@@ -1899,6 +2266,7 @@ preview.addEventListener("pointermove",event=>{
 });
 preview.addEventListener("lostpointercapture",()=>{panelResize=undefined;});
 preview.addEventListener("keydown",event=>{
+  if(handleDemoNavigation(event))return;
   const handle=event.target.closest("[data-resize]");
   const directions={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]};
   const delta=directions[event.key];
