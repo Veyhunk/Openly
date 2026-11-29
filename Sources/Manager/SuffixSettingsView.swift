@@ -2,7 +2,7 @@ import SwiftUI
 
 struct SuffixSettingsView: View {
     private enum Filter: Hashable {
-        case all, system, thirdParty, category(String), claimed(Bool), unassociated
+        case common, all, system, thirdParty, category(String), claimed(Bool), unassociated
     }
 
     @Bindable var store: AppStore
@@ -16,6 +16,9 @@ struct SuffixSettingsView: View {
     var body: some View {
         HSplitView {
             List(selection: $filter) {
+                Section {
+                    Label("常用后缀", systemImage: "star").tag(Filter.common)
+                }
                 Section("应用") {
                     Text("全部").tag(Filter.all)
                     Text("系统").tag(Filter.system)
@@ -122,6 +125,7 @@ struct SuffixSettingsView: View {
         return store.rows.filter { row in
             let defaultID = store.defaultAppID(for: row)
             switch filter ?? .all {
+            case .common: guard row.isCommon else { return false }
             case .all: break
             case .system: guard defaultID?.hasPrefix("com.apple.") == true else { return false }
             case .thirdParty: guard let defaultID, !defaultID.hasPrefix("com.apple.") else { return false }
