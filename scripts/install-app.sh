@@ -30,6 +30,10 @@ printf 'OPENLY_INSTALL_PATH=%s\n' "$INSTALL_APP"
 needs_build() {
   [ "$FORCE_BUILD" -eq 1 ] && return 0
   [ -x "$BUILD_BINARY" ] || return 0
+  if [ -n "${OPENLY_SIGNING_IDENTITY:-}" ] &&
+     [ "$(cat "$PROJECT_DIR/.build/openly-signing-identity" 2>/dev/null || true)" != "$OPENLY_SIGNING_IDENTITY" ]; then
+    return 0
+  fi
   if find "$PROJECT_DIR/Sources" "$PROJECT_DIR/BridgeHost" "$PROJECT_DIR/BrowserExtension" \
       "$PROJECT_DIR/Package.swift" "$PROJECT_DIR/scripts/package-app.py" \
       -type f -newer "$BUILD_BINARY" -print -quit 2>/dev/null | grep . >/dev/null; then
@@ -67,7 +71,7 @@ printf 'OPENLY_BUILD_APP=%s\n' "$BUILD_APP"
 
 openly_pids() {
   ps ax -o pid= -o command= | awk -v self="$$" '
-    $1 != self && ($0 ~ /\/Openly\.app\/Contents\// || $0 ~ /Openly Receiver\.app\/Contents\//) { print $1 }
+    $1 != self && ($0 ~ /\/Openly\.app\/Contents\//) { print $1 }
   '
 }
 

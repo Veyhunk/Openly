@@ -50,7 +50,9 @@ info.update({
 (contents / 'Info.plist').write_bytes(plistlib.dumps(info))
 atomic_copy(bin_dir / 'OpenlyBridge', app / 'Contents/MacOS/OpenlyBridge')
 shutil.copytree(root / 'BrowserExtension', app / 'Contents/Resources/BrowserExtension', dirs_exist_ok=True)
+signing_identity = os.environ.get('OPENLY_SIGNING_IDENTITY') or '-'
 for binary in [app / 'Contents/MacOS/OpenlyBridge', app]:
-    subprocess.run(['codesign', '--force', '--sign', '-', str(binary)], check=True)
+    subprocess.run(['codesign', '--force', '--sign', signing_identity, str(binary)], check=True)
 subprocess.run(['codesign', '--verify', '--deep', '--strict', str(app)], check=True)
+(root / '.build' / 'openly-signing-identity').write_text(signing_identity + '\n')
 print(app)

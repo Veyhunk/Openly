@@ -2,7 +2,7 @@
 
 **打开方式，一目了然。** 原生 macOS 文件关联管理与打开接管工具，支持 macOS 14 及以上。
 
-完整功能说明：[项目功能说明文档](项目功能说明文档.md)
+完整功能说明：[A3 交互与设计说明](基于A3%5B1%2B3%5D方案的交互与设计说明.md)
 
 ## 功能
 
@@ -16,6 +16,8 @@
 ## 安装并重启本地版本
 
 使用 `bash scripts/install-app.sh` 可按需复用或编译 Release。脚本先退出 Openly 和浏览器桥接进程，再安装并启动。安装完成后可在 Openly 的权限设置中核对 macOS 授权。脚本支持 `--force`、`--no-build` 和 `--no-launch`，并输出 `OPENLY_*` 状态字段。
+
+持续使用本地重新构建的版本时，可以设置 `OPENLY_SIGNING_IDENTITY` 为钥匙串中的代码签名身份，并始终从同一个安装路径运行。默认临时签名的构建在重新编译后可能需要重新授权。
 
 ## 构建与使用
 
@@ -34,7 +36,7 @@ open .build/Openly.app
 
 打包产物为 `.build/Openly.app`。日常使用前将它放入“应用程序”，再在“文件后缀”中接管所需类型，或在“打开”中接管网页链接。修改会先显示实际系统类型及连带后缀；失败和待验证项目保留逐项结果。
 
-管理界面和接收器使用独立应用身份。系统将所选类型交给内嵌接收器；用户选定目标后显式转发，避免再次调用系统默认处理器。管理页扫描结果与恢复记录保存在 `~/Library/Application Support/Openly/state.json`。
+系统将接管的文件及网页链接发送给 Openly。Openly 在同一进程中管理打开队列与设置，并直接交给用户选定的目标。浏览器扩展按需通过 OpenlyBridge 通信。扫描结果与恢复记录保存在 `~/Library/Application Support/Openly/state.json`。
 
 ### 高级打开能力
 
@@ -54,7 +56,7 @@ node scripts/test-browser-extension.cjs
 python3 scripts/package-app.py debug
 bash scripts/test.sh --integration
 
-# Release 接收器进程冷启动测量（需先打开管理页建立应用缓存）
+# Release 主进程冷启动测量（需先打开管理页建立应用缓存）
 python3 scripts/package-app.py release
 swiftc -parse-as-library scripts/benchmark.swift -o .build/checks/benchmark
 .build/checks/benchmark
@@ -87,7 +89,7 @@ log show --last 5m --style compact --predicate 'subsystem == "com.openly.app" &&
 |---|---|
 | `Sources/Core` | 文件类型规划、系统关联读写、本地恢复记录 |
 | `Sources/Manager` | 原生管理界面、操作预览与结果、应用入口 |
-| `Sources/Routing` | 接收器选择器、窗口能力、浏览器与 VS Code 转发 |
+| `Sources/Routing` | 打开面板、窗口能力、浏览器与 VS Code 转发 |
 | `Sources/Services` | 应用扫描与内置描述库 |
 | `BridgeHost` / `BrowserExtension` | 按需浏览器扩展桥接 |
 | `Tests` / `scripts` | 自动化验证、原生打包与启动器 |

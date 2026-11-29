@@ -83,8 +83,17 @@ struct OpenlyMain {
         router.onCancel = { [weak window] in window?.performClose(nil) }
         router.onWillOpen = { [weak window] in window?.orderOut(nil) }
         router.onResume = { [weak self] in self?.showChooser() }
+        router.onShowPermissions = { [weak self] in
+            self?.showManager()
+            self?.store?.page = "权限设置"
+        }
         router.onItemsChanged = { [weak self] count in self?.resizeChooser(for: count) }
         showChooser()
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow, window === routeWindow else { return }
+        router?.refreshTargetsIfAccessibilityChanged()
     }
 
     private func showChooser() {
@@ -126,7 +135,6 @@ struct OpenlyMain {
         if managerWindow == nil {
             let store = AppStore(); self.store = store; let window = makeWindow(title: "Openly", size: NSSize(width: 1120, height: 760)); window.minSize = NSSize(width: 880, height: 600); window.contentView = NSHostingView(rootView: ManagerView(store: store)); window.delegate = self; managerWindow = window
         }
-        if let requestedPage = OpenlyPreferences.consumeManagerPageRequest() { store?.page = requestedPage }
         applyActivationPolicy()
         configureStatusItem()
         managerWindow?.makeKeyAndOrderFront(nil); NSApp.activate()

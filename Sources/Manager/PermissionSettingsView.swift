@@ -12,6 +12,8 @@ struct PermissionSettingsView: View {
                     Text("Openly 根据你选择的打开方式访问浏览器资料和窗口。授予 Openly 权限后，点击「刷新检测」。")
                         .foregroundStyle(.secondary)
                 }
+                LabeledContent("当前 Openly", value: Bundle.main.bundlePath)
+                    .font(.callout).textSelection(.enabled)
                 ForEach(OpenlyPermissionKind.allCases) { kind in
                     PermissionRow(kind: kind, refreshToken: refreshToken)
                 }
@@ -21,7 +23,9 @@ struct PermissionSettingsView: View {
             .padding(24)
             .frame(maxWidth: 760, alignment: .leading)
         }
-        .id(refreshToken)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            refreshToken += 1
+        }
         .navigationTitle("权限设置")
     }
 }

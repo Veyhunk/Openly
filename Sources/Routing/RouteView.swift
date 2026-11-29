@@ -308,7 +308,7 @@ struct RouteView: View {
         let count = appIDs.count
         guard model.isSingle, !model.advancedMode else { return min(count, available) }
         let capacity = min(available, 8)
-        return (1...capacity).first { (count + $0 - 1) / $0 < $0 } ?? capacity
+        return (1...capacity).first { $0 * $0 >= count } ?? capacity
     }
 
     private var appGrid: some View {
@@ -449,6 +449,9 @@ struct RouteView: View {
         if let details = model.details[app.id] {
             if details.loading { ProgressView().controlSize(.small) }
             if let message = details.message { Text(message).font(.caption).foregroundStyle(.secondary) }
+            if details.needsAuthorization {
+                Button("权限设置…") { model.onShowPermissions?() }.buttonStyle(.link).font(.caption)
+            }
         }
     }
 

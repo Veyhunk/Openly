@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Create a separate receiver identity for UI tests without interrupting active requests."""
+"""Create a separate Openly identity for UI tests without interrupting active requests."""
 from pathlib import Path
 import plistlib, shutil, subprocess
 root = Path(__file__).resolve().parent.parent

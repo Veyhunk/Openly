@@ -50,22 +50,9 @@ enum OpenlyPermissionService {
         }
     }
 
-    static func missing(for appID: String) -> [OpenlyPermissionKind] {
-        var result: [OpenlyPermissionKind] = []
-        if BrowserService.isChromium(appID), BrowserService.profileAccessState(appID) == .denied { result.append(.fullDiskAccess) }
-        if state(for: .accessibility) == .missing { result.append(.accessibility) }
-        return result
-    }
-
     static func openSystemSettings(for kind: OpenlyPermissionKind) {
         let fragment = kind == .fullDiskAccess ? "Privacy_AllFiles" : "Privacy_Accessibility"
         guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(fragment)") else { return }
         NSWorkspace.shared.open(url)
-    }
-
-    static func openManagerPermissionPage() {
-        OpenlyPreferences.requestManagerPage("权限设置")
-        guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: RoutingRules.managerID) else { return }
-        NSWorkspace.shared.open(app)
     }
 }

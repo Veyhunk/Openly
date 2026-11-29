@@ -14,6 +14,7 @@ struct AppTargetDetails {
     var options: [RouteOption]
     var message: String?
     var loading = false
+    var needsAuthorization = false
 }
 
 @MainActor @Observable
@@ -38,6 +39,7 @@ final class RouterModel {
     var onWillOpen: (() -> Void)?
     var onResume: (() -> Void)?
     var onCancel: (() -> Void)?
+    var onShowPermissions: (() -> Void)?
     var onItemsChanged: ((Int) -> Void)?
 
     @ObservationIgnored private var detailedQueue: OpenQueue?
@@ -46,6 +48,7 @@ final class RouterModel {
     @ObservationIgnored private var appTask: Task<Void, Never>?
     @ObservationIgnored private var windows: [UUID: AppWindow] = [:]
     @ObservationIgnored private var started = false
+    @ObservationIgnored private var lastAccessibilityTrust: Bool?
     @ObservationIgnored private var state = LocalState()
     @ObservationIgnored private var customApps: [String: [String: AppInfo]] = [:]
     @ObservationIgnored private var customTools: [String: [UUID: ScriptTool]] = [:]
@@ -362,6 +365,13 @@ final class RouterModel {
             : [.standard])
     }
 
+    func refreshTargetsIfAccessibilityChanged() {
+        guard advancedMode, let lastAccessibilityTrust, lastAccessibilityTrust != WindowAccess.trusted else { return }
+        self.lastAccessibilityTrust = WindowAccess.trusted
+        invalidateTargets()
+        if layout == .horizontal, let app = visibleApp { loadTargets(for: app) }
+    }
+
     func loadTargets(for app: AppInfo) {
         guard advancedMode, details[app.id] == nil, targetTasks[app.id] == nil else { return }
         let preliminary = options(for: app)
@@ -375,7 +385,7 @@ final class RouterModel {
                 var snapshots: [String: BrowserSnapshot] = [:]
                 var message = result.state == .denied ? "允许 Openly 访问浏览器资料后可读取其他身份。" : nil
                 let running = !NSRunningApplication.runningApplications(withBundleIdentifier: id).isEmpty
-                details[id] = AppTargetDetails(options: browserOptions(result.profiles, snapshots: [:]), message: message, loading: running && state.bridgeIDs[id] != nil)
+                details[id] = AppTargetDetails(options: browserOptions(result.profiles, snapshots: [:]), message: message, loading: running && state.bridgeIDs[id] != nil, needsAuthorization: result.state == .denied)
                 if running, let bridgeID = state.bridgeIDs[id] {
                     for profile in result.profiles {
                         do {
@@ -387,17 +397,18 @@ final class RouterModel {
                             guard !Task.isCancelled, advancedMode else { return }
                             message = "部分浏览器窗口未能读取。可刷新或使用默认方式打开。"
                         }
-                        details[id] = AppTargetDetails(options: browserOptions(result.profiles, snapshots: snapshots), message: message, loading: true)
+                        details[id] = AppTargetDetails(options: browserOptions(result.profiles, snapshots: snapshots), message: message, loading: true, needsAuthorization: result.state == .denied)
                     }
                 } else if running, message == nil {
                     message = "连接浏览器扩展后可选择已打开的窗口。"
                 }
-                details[id] = AppTargetDetails(options: browserOptions(result.profiles, snapshots: snapshots), message: message)
+                details[id] = AppTargetDetails(options: browserOptions(result.profiles, snapshots: snapshots), message: message, needsAuthorization: result.state == .denied)
             } else {
                 await Task.yield()
                 guard !Task.isCancelled, advancedMode else { return }
                 var options: [RouteOption] = [.standard]
                 let trusted = WindowAccess.trusted
+                lastAccessibilityTrust = trusted
                 if isVSCode(id) || (trusted && WindowAccess.newWindowAction(appID: id) != nil) {
                     options.append(.init(id: "new", section: "打开方式", title: "新窗口", mode: "new"))
                 }
@@ -410,7 +421,7 @@ final class RouterModel {
                     }
                 }
                 let needsPermission = !trusted && !NSRunningApplication.runningApplications(withBundleIdentifier: id).isEmpty
-                details[id] = AppTargetDetails(options: options, message: needsPermission ? "授权辅助功能后可选择已有窗口。" : nil)
+                details[id] = AppTargetDetails(options: options, message: needsPermission ? "授权辅助功能后可选择已有窗口。" : nil, needsAuthorization: needsPermission)
             }
         }
     }

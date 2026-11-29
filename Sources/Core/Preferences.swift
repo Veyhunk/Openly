@@ -67,12 +67,6 @@ enum OpenlyPreferences {
         get { defaults.string(forKey: "Openly.closeWindowBehavior") ?? "ask" }
         set { defaults.set(newValue, forKey: "Openly.closeWindowBehavior"); notify() }
     }
-    static func requestManagerPage(_ page: String) { defaults.set(page, forKey: "Openly.managerPageRequested") }
-    static func consumeManagerPageRequest() -> String? {
-        let page = defaults.string(forKey: "Openly.managerPageRequested")
-        defaults.removeObject(forKey: "Openly.managerPageRequested")
-        return page
-    }
     static func value(_ key: String, default fallback: Bool) -> Bool {
         _ = defaults.synchronize()
         guard defaults.object(forKey: key) != nil else { return fallback }
