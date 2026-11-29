@@ -149,7 +149,11 @@ struct OpenlyMain {
         window.minSize = single ? NSSize(width: 500, height: 280) : NSSize(width: 720, height: 480)
         let screen = window.screen ?? NSScreen.main
         if !single, let screen {
-            window.setFrame(screen.visibleFrame.insetBy(dx: 8, dy: 8), display: true)
+            let available = screen.visibleFrame.insetBy(dx: 8, dy: 8)
+            let width = max(window.minSize.width, (available.width * 0.70).rounded())
+            let height = max(window.minSize.height, (available.height * 0.80).rounded())
+            window.setFrame(NSRect(x: available.midX - width / 2, y: available.midY - height / 2,
+                                   width: width, height: height), display: true)
         } else {
             window.setContentSize(chooserSize(single: single, on: screen))
             window.setFrame(window.constrainFrameRect(window.frame, to: screen), display: true)
