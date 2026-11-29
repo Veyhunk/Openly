@@ -18,6 +18,7 @@ struct OpenlyMain {
     var store: AppStore?
     private var router: RouterModel?
     private var routeWindow: NSWindow?
+    private var chooserShowsSingle: Bool?
     var statusItem: NSStatusItem?
     var lightweightWorkItem: DispatchWorkItem?
     var closeWindowExitOverride: Bool?
@@ -77,9 +78,13 @@ struct OpenlyMain {
         window.setFrame(window.constrainFrameRect(window.frame, to: NSScreen.main), display: false)
         window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         window.minSize = single ? NSSize(width: 500, height: 280) : NSSize(width: 720, height: 480)
-        window.contentView = NSHostingView(rootView: RouteView(model: router))
+        let hostingView = NSHostingView(rootView: RouteView(model: router))
+        hostingView.sizingOptions = []
+        window.contentView = hostingView
         window.delegate = self
         routeWindow = window
+        chooserShowsSingle = nil
+        resizeChooser(for: router.items.count)
         router.onDismiss = { [weak window] in window?.close() }
         router.onCancel = { [weak window] in window?.performClose(nil) }
         router.onWillOpen = { [weak window] in window?.orderOut(nil) }
@@ -129,11 +134,16 @@ struct OpenlyMain {
     private func resizeChooser(for count: Int) {
         guard count > 0, let window = routeWindow else { return }
         let single = count == 1
-        guard (window.minSize.width == 500) != single else { return }
+        guard chooserShowsSingle != single else { return }
+        chooserShowsSingle = single
         window.minSize = single ? NSSize(width: 500, height: 280) : NSSize(width: 720, height: 480)
         let screen = window.screen ?? NSScreen.main
-        window.setContentSize(chooserSize(single: single, on: screen))
-        window.setFrame(window.constrainFrameRect(window.frame, to: screen), display: true)
+        if !single, let screen {
+            window.setFrame(screen.visibleFrame.insetBy(dx: 8, dy: 8), display: true)
+        } else {
+            window.setContentSize(chooserSize(single: single, on: screen))
+            window.setFrame(window.constrainFrameRect(window.frame, to: screen), display: true)
+        }
     }
 
     func showManager() {

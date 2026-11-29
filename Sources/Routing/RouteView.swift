@@ -312,7 +312,7 @@ struct RouteView: View {
                 }) ?? candidates.first
             browserWindowAppID = preferred?.id ?? ""
             showBrowserWindows = true
-            model.loadBrowserAutomation(for: browserWindowAppID)
+            if let preferred { model.loadTargets(for: preferred) }
         }
         .focusEffectDisabled()
         .popover(isPresented: $showBrowserWindows) {
@@ -320,41 +320,65 @@ struct RouteView: View {
                 Picker("浏览器", selection: $browserWindowAppID) {
                     ForEach(automationBrowsers) { app in Text(app.name).tag(app.id) }
                 }
-                if let targets = model.automationTargets[browserWindowAppID] {
-                    if let message = targets.message {
-                        Text(message).font(.callout).foregroundStyle(.secondary)
-                    }
-                    if let app = automationBrowsers.first(where: { $0.id == browserWindowAppID }), !targets.options.isEmpty {
+                if let app = automationBrowsers.first(where: { $0.id == browserWindowAppID }) {
+                    let sections = sections(for: app, windowsOnly: true)
+                    if !sections.isEmpty {
                         ScrollView {
-                            VStack(alignment: .leading, spacing: 6) {
-                                ForEach(targets.options) { option in
-                                    Button {
-                                        showBrowserWindows = false
-                                        model.choose(option, app: app)
-                                    } label: {
-                                        Text(option.title).frame(maxWidth: .infinity, alignment: .leading)
+                            VStack(alignment: .leading, spacing: 10) {
+                                ForEach(sections, id: \.id) { section in
+                                    Text(section.title).font(.callout.weight(.semibold)).foregroundStyle(.secondary)
+                                    ForEach(section.options) { option in
+                                        Button {
+                                            showBrowserWindows = false
+                                            model.choose(option, app: app)
+                                        } label: {
+                                            Text(option.title).frame(maxWidth: .infinity, alignment: .leading)
+                                        }.help(option.title)
                                     }
-                                    .help(option.title)
                                 }
                             }
-                        }.frame(maxHeight: 240)
+                        }.frame(maxHeight: 280)
                     }
-                    if targets.canRequest {
-                        Button("请求自动化权限…") {
-                            model.loadBrowserAutomation(for: browserWindowAppID, requested: true)
-                        }.buttonStyle(.borderedProminent)
+                    if model.details[app.id]?.loading == true {
+                        ProgressView("读取浏览器身份…").controlSize(.small)
+                    }
+                    if let targets = model.automationTargets[app.id] {
+                        if sections.isEmpty, let message = targets.message {
+                            Text(message).font(.callout).foregroundStyle(.secondary)
+                        }
+                        if targets.canRequest {
+                            Button("请求自动化权限…") {
+                                model.loadBrowserAutomation(for: app.id, requested: true)
+                            }.buttonStyle(.borderedProminent)
+                        }
+                    }
+                    if BrowserService.isChromium(app.id),
+                       model.details[app.id]?.needsBrowserSetup == true || sections.contains(where: { $0.id == "native-windows" }) {
+                        Button("连接扩展以识别窗口账号…") {
+                            showBrowserWindows = false
+                            model.onShowBrowserSettings?()
+                        }.buttonStyle(.link)
                     }
                 }
                 HStack {
                     Button("权限设置…") { showBrowserWindows = false; model.onShowPermissions?() }
                     Spacer()
-                    Button("刷新", systemImage: "arrow.clockwise") { model.loadBrowserAutomation(for: browserWindowAppID) }
+                    Button("刷新", systemImage: "arrow.clockwise") {
+                        model.refreshApps()
+                        if let app = automationBrowsers.first(where: { $0.id == browserWindowAppID }) {
+                            model.loadTargets(for: app)
+                        }
+                    }
                 }
             }
             .padding(16)
             .frame(width: 370)
             .focusEffectDisabled()
-            .onChange(of: browserWindowAppID) { model.loadBrowserAutomation(for: browserWindowAppID) }
+            .onChange(of: browserWindowAppID) {
+                if let app = automationBrowsers.first(where: { $0.id == browserWindowAppID }) {
+                    model.loadTargets(for: app)
+                }
+            }
         }
     }
 
@@ -482,9 +506,12 @@ struct RouteView: View {
         var options: [RouteOption]
     }
 
-    private func sections(for app: AppInfo) -> [OptionSection] {
+    private func sections(for app: AppInfo, windowsOnly: Bool = false) -> [OptionSection] {
         var results: [OptionSection] = []
         for option in model.options(for: app) {
+            if windowsOnly && option.scriptWindow == nil && (option.browserWindowID == nil || option.groupID != nil) {
+                continue
+            }
             let key: String
             switch option.mode {
             case "temporary": key = "temporary"

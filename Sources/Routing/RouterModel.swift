@@ -402,7 +402,18 @@ final class RouterModel {
         let standard = details[app.id]?.options ?? (BrowserService.isChromium(app.id)
             ? [RouteOption(id: "temporary", section: "临时会话", title: "默认", mode: "temporary")]
             : [.standard])
-        return standard + (automationTargets[app.id]?.options ?? [])
+        let native = automationTargets[app.id]?.options ?? []
+        guard BrowserService.isChromium(app.id),
+              NSRunningApplication.runningApplications(withBundleIdentifier: app.id).count == 1 else {
+            return standard + native
+        }
+        // Chromium uses the same session window ID in Apple Events and the extension.
+        // Only deduplicate while the extension and Apple Events can refer to one process.
+        let profileWindowIDs = Set(standard.compactMap(\.browserWindowID))
+        return standard + native.filter { option in
+            guard let window = option.scriptWindow else { return true }
+            return !profileWindowIDs.contains(Int(window.id))
+        }
     }
 
     func loadBrowserAutomation(for appID: String, requested: Bool = false) {
@@ -421,7 +432,7 @@ final class RouterModel {
         do {
             let nativeWindows = try BrowserAutomation.windows(for: appID)
             let options = nativeWindows.map { window in
-                RouteOption(id: "native:\(window.processID):\(window.id)", section: "已有窗口",
+                RouteOption(id: "native:\(window.processID):\(window.id)", section: BrowserService.isChromium(appID) ? "账号未识别" : "已有窗口",
                             title: "窗口·" + window.title, mode: "scriptBrowserWindow", scriptWindow: window)
             }
             automationTargets[appID] = BrowserAutomationTargets(
