@@ -4,8 +4,12 @@ import Foundation
 enum OpenlyPreferences {
     static var settingsPane: String {
         get {
-            let value = UserDefaults.standard.string(forKey: "settingsPane") ?? "打开"
-            return value == "文件后缀" ? "后缀管理" : value
+            let value = UserDefaults.standard.string(forKey: "settingsPane") ?? "接管配置"
+            switch value {
+            case "打开": return "接管配置"
+            case "文件后缀": return "后缀管理"
+            default: return value
+            }
         }
         set { UserDefaults.standard.set(newValue, forKey: "settingsPane") }
     }

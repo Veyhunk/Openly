@@ -33,6 +33,17 @@ import Foundation
         let copy = try JSONDecoder().decode(LocalState.self, from: JSONEncoder().encode(value))
         XCTAssertEqual(copy.records[0].previousAppID, "browser")
     }
+    func testDefaultAppPriorityPreservesExistingPreferences() throws {
+        let saved = Data(#"{"autoGroup":true,"createGroupOnDrop":false,"order":"使用次数","rememberCustom":false,"editArguments":false,"layout":"横向","tools":[]}"#.utf8)
+        var preferences = try JSONDecoder().decode(RoutingPreferences.self, from: saved)
+        XCTAssertTrue(preferences.prioritizeDefaultApp)
+        XCTAssertTrue(preferences.autoGroup)
+        XCTAssertEqual(preferences.order, .frequency)
+        preferences.prioritizeDefaultApp = false
+        let restored = try JSONDecoder().decode(RoutingPreferences.self, from: JSONEncoder().encode(preferences))
+        XCTAssertEqual(restored, preferences)
+        XCTAssertFalse(restored.prioritizeDefaultApp)
+    }
     func testTemporaryBrowserArgumentsDoNotReusePersonalProfile() {
         let url = URL(string: "https://example.com/a?q=hello%20world")!
         let args = BrowserService.arguments(profile: "Profile 2", mode: "temporary", urls: [url], temporaryDirectory: URL(fileURLWithPath: "/tmp/Openly-test"))
@@ -173,6 +184,7 @@ func XCTAssertThrowsError<T>(_ expression: @autoclosure () throws -> T) { do { _
         tests.testRecoveryPreservesExternalChanges()
         try tests.testVersionedImportAndLegacyCompatibility()
         try tests.testSnapshotRoundTrip()
+        try tests.testDefaultAppPriorityPreservesExistingPreferences()
         tests.testTemporaryBrowserArgumentsDoNotReusePersonalProfile()
         tests.testBrowserArgumentsKeepURLAsSingleArgument()
         try tests.testBrowserProfileParserKeepsAllProfiles()
@@ -183,6 +195,6 @@ func XCTAssertThrowsError<T>(_ expression: @autoclosure () throws -> T) { do { _
         try tests.testCorruptStateIsPreserved()
         try tests.testAppGridDefaultsToSupportedApps()
         tests.testBrowserCardsEnumerateProfilesWindowsAndGroups()
-        print("PASS: 15 routing, recovery, import, isolation and queue checks")
+        print("PASS: 16 routing, recovery, import, isolation and queue checks")
     }
 }

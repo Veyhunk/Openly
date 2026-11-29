@@ -143,6 +143,8 @@ final class RouterModel {
         }
     }
 
+    var defaultAppID: String? { activeGroup.flatMap { systemDefaultApp(for: $0)?.id } }
+
     private func systemDefaultApp(for group: PendingOpenGroup) -> AppInfo? {
         guard let url = group.urls.first else { return nil }
         let key: String?
@@ -153,8 +155,9 @@ final class RouterModel {
         let current = AssociationService.current(key)
         let actual = RoutingRules.isOpenly(current)
             ? state.records.first(where: { $0.id == key })?.previousAppID : current
-        guard let actual, !RoutingRules.isOpenly(actual) else { return nil }
-        return appInfo(actual, type: group.type)
+        guard let actual, !RoutingRules.isOpenly(actual), let app = appInfo(actual, type: group.type),
+              FileManager.default.fileExists(atPath: app.path) else { return nil }
+        return app
     }
 
     private func appInfo(_ id: String, type: OpenGroupType) -> AppInfo? {
@@ -191,7 +194,8 @@ final class RouterModel {
         if group.type == .web, let url = group.urls.first {
             for app in webHandlers(for: url) where values[app.id] == nil { values[app.id] = app }
         }
-        if let app = systemDefaultApp(for: group) { values[app.id] = app }
+        let defaultApp = systemDefaultApp(for: group)
+        if let defaultApp { values[defaultApp.id] = defaultApp }
         if settings.rememberCustom {
             for record in history[group.type.key]?.values ?? [:].values {
                 if let app = record.app, FileManager.default.fileExists(atPath: app.path) { values[app.id] = app }
@@ -203,6 +207,10 @@ final class RouterModel {
             ? values.mapValues { (try? URL(fileURLWithPath: $0.path).resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast }
             : [:]
         return values.values.sorted { a, b in
+            if settings.prioritizeDefaultApp, let defaultID = defaultApp?.id,
+               (a.id == defaultID) != (b.id == defaultID) {
+                return a.id == defaultID
+            }
             let first = history[group.type.key]?["app:" + a.id]
             let second = history[group.type.key]?["app:" + b.id]
             switch settings.order {

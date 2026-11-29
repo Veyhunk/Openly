@@ -23,6 +23,12 @@ struct RoutingPreferences: Codable, Equatable {
     var editArguments = true
     var layout = OpeningLayout.vertical
     var tools: [ScriptTool] = []
+    private var defaultAppPriority: Bool?
+
+    var prioritizeDefaultApp: Bool {
+        get { defaultAppPriority ?? true }
+        set { defaultAppPriority = newValue }
+    }
 }
 
 struct OpeningRecord: Codable {

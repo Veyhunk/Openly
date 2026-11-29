@@ -65,6 +65,9 @@ struct OpeningPreferencesView: View {
                 Picker("排序", selection: $prefs.order) {
                     ForEach(OpeningOrder.allCases) { Text($0.rawValue).tag($0) }
                 }
+                Toggle("默认 App 始终优先", isOn: $prefs.prioritizeDefaultApp)
+                Text("优先显示当前类型的默认 App。已接管时，使用接管前或后来指定的默认 App。")
+                    .font(.caption).foregroundStyle(.secondary)
                 if prefs.order == .installation {
                     Text("使用应用包的创建日期估算安装时间。").font(.caption).foregroundStyle(.secondary)
                 }

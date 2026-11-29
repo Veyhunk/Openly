@@ -318,9 +318,10 @@ struct RouteView: View {
         let reservedHeight: CGFloat = model.advancedMode ? 220 : 75
         let availableRows = max(1, Int((panelSize.height - reservedHeight) / row))
         let visibleRows = min(rows, availableRows, model.isSingle && !model.advancedMode ? 3 : 2)
+        let defaultID = model.defaultAppID
         return ScrollView(.vertical) {
             LazyVGrid(columns: Array(repeating: GridItem(.fixed(slot), spacing: 7), count: columns), spacing: 5) {
-                ForEach(model.candidates) { app in appCard(app) }
+                ForEach(model.candidates) { app in appCard(app, isDefault: app.id == defaultID) }
                 if !model.tools.isEmpty { specialCard("脚本工具", id: "tools", symbol: "terminal") { showTools = true } }
                 specialCard("自定义", id: "custom", symbol: "plus", action: chooseCustom)
             }
@@ -330,7 +331,7 @@ struct RouteView: View {
         .frame(height: row * CGFloat(visibleRows) + 8)
     }
 
-    private func appCard(_ app: AppInfo) -> some View {
+    private func appCard(_ app: AppInfo, isDefault: Bool) -> some View {
         let size = appIconSize
         let selected = !showTools && model.visibleApp?.id == app.id
         return Button {
@@ -338,7 +339,7 @@ struct RouteView: View {
             model.chooseApp(app)
         } label: {
             VStack(spacing: 4) {
-                AppIcon(path: app.path, size: size).padding(5)
+                openingAppIcon(app, size: size, isDefault: isDefault).padding(5)
                     .background(selected ? Color.secondary.opacity(0.25) : .clear,
                                 in: RoundedRectangle(cornerRadius: size * 0.25, style: .continuous))
                 Text(app.name).font(.callout).lineLimit(1)
@@ -346,6 +347,21 @@ struct RouteView: View {
         }
         .buttonStyle(.plain).help(app.name)
         .modifier(AppKeyNavigation(focus: $focus, id: app.id, ids: appIDs, columns: columns))
+    }
+
+    private func openingAppIcon(_ app: AppInfo, size: CGFloat, isDefault: Bool) -> some View {
+        AppIcon(path: app.path, size: size)
+            .overlay(alignment: .topTrailing) {
+                if isDefault {
+                    Text("默认")
+                        .font(.caption2.weight(.semibold))
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 3)
+                        .foregroundStyle(Color(nsColor: .alternateSelectedControlTextColor))
+                        .background(Capsule().fill(Color.accentColor))
+                        .allowsHitTesting(false)
+                }
+            }
     }
 
     private func specialCard(_ title: String, id: String, symbol: String, action: @escaping () -> Void) -> some View {
@@ -363,7 +379,8 @@ struct RouteView: View {
     }
 
     private var verticalOptions: some View {
-        ScrollView(.vertical) {
+        let defaultID = model.defaultAppID
+        return ScrollView(.vertical) {
             LazyVStack(alignment: .leading, spacing: 8) {
                 ForEach(model.candidates) { app in
                     HStack(alignment: .top, spacing: 10) {
@@ -371,7 +388,7 @@ struct RouteView: View {
                             model.chooseApp(app)
                         } label: {
                             HStack(spacing: 5) {
-                                AppIcon(path: app.path, size: 60)
+                                openingAppIcon(app, size: 60, isDefault: app.id == defaultID)
                                 Text(app.name).font(.callout).lineLimit(1)
                             }
                         }.buttonStyle(.plain).frame(width: 158, alignment: .leading)
