@@ -1,4 +1,5 @@
 import AppKit
+import Carbon
 import Foundation
 
 @MainActor final class RoutingTests {
@@ -45,19 +46,21 @@ import Foundation
         XCTAssertEqual(restored, preferences)
         XCTAssertFalse(restored.prioritizeDefaultApp)
     }
-    func testBrowserAutomationCompilesAndUsesLiteralArguments() throws {
-        let address = "https://example.com/?q=\"quoted\"&x=two"
-        let result = try BrowserAutomation.execute(
-            "on echo(valueToReturn)\nreturn valueToReturn\nend echo",
-            handler: "echo", arguments: [NSAppleEventDescriptor(string: address)]
-        )
-        XCTAssertEqual(result.stringValue, address)
-
-        for id in [BrowserAutomation.safariID, "com.google.Chrome", "com.microsoft.edgemac"] {
-            guard AssociationService.appURL(id) != nil else { continue }
-            let script = NSAppleScript(source: BrowserAutomation.source(for: id))
-            var failure: NSDictionary?
-            precondition(script?.compileAndReturnError(&failure) == true, "\(id): \(String(describing: failure))")
+    func testBrowserAutomationTargetsTheExactWindowAndPreservesURL() throws {
+        let target = ScriptBrowserWindow(id: 42, title: "Current tab", processID: getpid())
+        let url = URL(string: "https://example.com/?q=%22quoted%22&x=two")!
+        for (id, propertyCode) in [(BrowserAutomation.safariID, AEKeyword(0x7055524C)), ("com.google.Chrome", AEKeyword(0x55524C20))] {
+            let event = BrowserAutomation.makeTabEvent(url, in: target, appID: id)
+            XCTAssertEqual(event.eventID, AEEventID(kAECreateElement))
+            let properties = event.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))
+            XCTAssertEqual(properties?.forKeyword(propertyCode)?.stringValue, url.absoluteString)
+            let location = event.paramDescriptor(forKeyword: AEKeyword(keyAEInsertHere))
+            XCTAssertEqual(location?.descriptorType, typeInsertionLoc)
+            let window = location?.forKeyword(AEKeyword(keyAEObject))
+            XCTAssertEqual(window?.descriptorType, typeObjectSpecifier)
+            XCTAssertEqual(window?.forKeyword(AEKeyword(keyAEKeyData))?.int32Value, target.id)
+            XCTAssertEqual(event.attributeDescriptor(forKeyword: AEKeyword(keyAddressAttr)),
+                           NSAppleEventDescriptor(processIdentifier: target.processID))
         }
     }
 
@@ -202,7 +205,7 @@ func XCTAssertThrowsError<T>(_ expression: @autoclosure () throws -> T) { do { _
         try tests.testVersionedImportAndLegacyCompatibility()
         try tests.testSnapshotRoundTrip()
         try tests.testDefaultAppPriorityPreservesExistingPreferences()
-        try tests.testBrowserAutomationCompilesAndUsesLiteralArguments()
+        try tests.testBrowserAutomationTargetsTheExactWindowAndPreservesURL()
         tests.testTemporaryBrowserArgumentsDoNotReusePersonalProfile()
         tests.testBrowserArgumentsKeepURLAsSingleArgument()
         try tests.testBrowserProfileParserKeepsAllProfiles()

@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import Carbon
 
 enum OpenlyPermissionKind: String, CaseIterable, Identifiable, Sendable {
     case fullDiskAccess
@@ -50,8 +51,21 @@ enum OpenlyPermissionService {
         }
     }
 
+    static func automationStatus(for appID: String) -> String {
+        guard let status = BrowserAutomation.permission(for: appID) else { return "浏览器未运行" }
+        if status == noErr { return "已授权" }
+        if status == errAEEventWouldRequireUserConsent { return "待授权" }
+        if status == errAEEventNotPermitted { return "未授权" }
+        return "待检测（\(status)）"
+    }
+
+    static func openAutomationSettings() { openPrivacyPane("Privacy_Automation") }
+
     static func openSystemSettings(for kind: OpenlyPermissionKind) {
-        let fragment = kind == .fullDiskAccess ? "Privacy_AllFiles" : "Privacy_Accessibility"
+        openPrivacyPane(kind == .fullDiskAccess ? "Privacy_AllFiles" : "Privacy_Accessibility")
+    }
+
+    private static func openPrivacyPane(_ fragment: String) {
         guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(fragment)") else { return }
         NSWorkspace.shared.open(url)
     }

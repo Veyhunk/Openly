@@ -17,6 +17,7 @@ struct PermissionSettingsView: View {
                 ForEach(OpenlyPermissionKind.allCases) { kind in
                     PermissionRow(kind: kind, refreshToken: refreshToken)
                 }
+                browserAutomationPermissions.id(refreshToken)
                 Button("刷新检测") { refreshToken += 1 }
                     .buttonStyle(.borderedProminent)
             }
@@ -28,6 +29,29 @@ struct PermissionSettingsView: View {
         }
         .navigationTitle("权限设置")
     }
+
+    private var browserAutomationPermissions: some View {
+        GroupBox("自动化") {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("按浏览器授权，用于读取已有窗口并在选定窗口中打开链接。先启动浏览器，再请求权限。")
+                    .foregroundStyle(.secondary)
+                ForEach(BrowserAutomation.browsers.map { $0.0 }, id: \.self) { id in
+                    let name = BrowserAutomation.browsers.first { $0.0 == id }?.1 ?? id
+                    HStack {
+                        Text(name)
+                        Spacer()
+                        Text(OpenlyPermissionService.automationStatus(for: id)).foregroundStyle(.secondary)
+                        Button("请求授权…") {
+                            _ = BrowserAutomation.permission(for: id, request: true)
+                            refreshToken += 1
+                        }.disabled(NSRunningApplication.runningApplications(withBundleIdentifier: id).isEmpty)
+                    }
+                }
+                Button("打开系统自动化设置…") { OpenlyPermissionService.openAutomationSettings() }
+            }.frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
 }
 
 private struct PermissionRow: View {

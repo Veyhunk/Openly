@@ -407,12 +407,15 @@ final class RouterModel {
 
     func loadBrowserAutomation(for appID: String, requested: Bool = false) {
         guard advancedMode, BrowserAutomation.supports(appID) else { return }
-        guard let permission = BrowserAutomation.permission(for: appID) else {
-            automationTargets[appID] = BrowserAutomationTargets(message: "浏览器未运行，或有多个浏览器进程。可在浏览器准备好后刷新。")
+        guard let permission = BrowserAutomation.permission(for: appID, request: requested) else {
+            automationTargets[appID] = BrowserAutomationTargets(message: "请先打开浏览器，再点击刷新。")
             return
         }
-        guard permission == noErr || requested else {
-            automationTargets[appID] = BrowserAutomationTargets(canRequest: true)
+        guard permission == noErr else {
+            automationTargets[appID] = BrowserAutomationTargets(
+                message: requested ? "系统尚未允许 Openly 控制此浏览器。请在「权限设置」中检查自动化权限。" : nil,
+                canRequest: true
+            )
             return
         }
         do {

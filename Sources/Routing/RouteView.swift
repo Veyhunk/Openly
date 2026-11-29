@@ -31,6 +31,8 @@ struct RouteView: View {
     @NativeState private var showSearch = false
     @NativeState private var showTools = false
     @NativeState private var profileID: String?
+    @NativeState private var showBrowserWindows = false
+    @NativeState private var browserWindowAppID = ""
     @NativeState private var width: CGFloat = 560
     @NativeState private var moving: MovingItem?
     @NativeState private var drag: RouteDrag?
@@ -272,6 +274,7 @@ struct RouteView: View {
                 }
                 Spacer(minLength: 0)
                 if model.advancedMode {
+                    if !automationBrowsers.isEmpty { browserWindowsButton }
                     Picker("高级视图", selection: $model.layout) {
                         ForEach(OpeningLayout.allCases) { layout in
                             Image(systemName: layout.symbol).accessibilityLabel(layout.rawValue).tag(layout)
@@ -294,6 +297,65 @@ struct RouteView: View {
             Color.clear.onAppear { width = proxy.size.width }
                 .onChange(of: proxy.size.width) { _, value in width = value }
         })
+    }
+
+    private var automationBrowsers: [AppInfo] {
+        model.candidates.filter { BrowserAutomation.supports($0.id) }
+    }
+
+    private var browserWindowsButton: some View {
+        Button("浏览器窗口", systemImage: "macwindow") {
+            let candidates = automationBrowsers
+            let preferred = candidates.first(where: { $0.id == model.visibleApp?.id })
+                ?? candidates.first(where: { candidate in
+                    !NSRunningApplication.runningApplications(withBundleIdentifier: candidate.id).isEmpty
+                }) ?? candidates.first
+            browserWindowAppID = preferred?.id ?? ""
+            showBrowserWindows = true
+            model.loadBrowserAutomation(for: browserWindowAppID)
+        }
+        .focusEffectDisabled()
+        .popover(isPresented: $showBrowserWindows) {
+            VStack(alignment: .leading, spacing: 12) {
+                Picker("浏览器", selection: $browserWindowAppID) {
+                    ForEach(automationBrowsers) { app in Text(app.name).tag(app.id) }
+                }
+                if let targets = model.automationTargets[browserWindowAppID] {
+                    if let message = targets.message {
+                        Text(message).font(.callout).foregroundStyle(.secondary)
+                    }
+                    if let app = automationBrowsers.first(where: { $0.id == browserWindowAppID }), !targets.options.isEmpty {
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 6) {
+                                ForEach(targets.options) { option in
+                                    Button {
+                                        showBrowserWindows = false
+                                        model.choose(option, app: app)
+                                    } label: {
+                                        Text(option.title).frame(maxWidth: .infinity, alignment: .leading)
+                                    }
+                                    .help(option.title)
+                                }
+                            }
+                        }.frame(maxHeight: 240)
+                    }
+                    if targets.canRequest {
+                        Button("请求自动化权限…") {
+                            model.loadBrowserAutomation(for: browserWindowAppID, requested: true)
+                        }.buttonStyle(.borderedProminent)
+                    }
+                }
+                HStack {
+                    Button("权限设置…") { showBrowserWindows = false; model.onShowPermissions?() }
+                    Spacer()
+                    Button("刷新", systemImage: "arrow.clockwise") { model.loadBrowserAutomation(for: browserWindowAppID) }
+                }
+            }
+            .padding(16)
+            .frame(width: 370)
+            .focusEffectDisabled()
+            .onChange(of: browserWindowAppID) { model.loadBrowserAutomation(for: browserWindowAppID) }
+        }
     }
 
     private var appIDs: [String] {
@@ -488,11 +550,7 @@ struct RouteView: View {
         }
         if let automation = model.automationTargets[app.id] {
             if let message = automation.message { Text(message).font(.caption).foregroundStyle(.secondary) }
-            if automation.canRequest {
-                Button("通过 macOS 自动化读取已有窗口…") {
-                    model.loadBrowserAutomation(for: app.id, requested: true)
-                }.buttonStyle(.link)
-            }
+
         }
     }
 

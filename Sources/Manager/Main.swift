@@ -74,6 +74,7 @@ struct OpenlyMain {
         window.styleMask.insert(.fullSizeContentView)
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
+        window.setFrame(window.constrainFrameRect(window.frame, to: NSScreen.main), display: false)
         window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         window.minSize = single ? NSSize(width: 500, height: 280) : NSSize(width: 720, height: 480)
         window.contentView = NSHostingView(rootView: RouteView(model: router))
@@ -120,9 +121,9 @@ struct OpenlyMain {
     }
 
     private func chooserSize(single: Bool, on screen: NSScreen?) -> NSSize {
-        let preferred = single ? NSSize(width: 720, height: 415) : NSSize(width: 1280, height: 760)
+        let preferred = single ? NSSize(width: 720, height: 415) : NSSize(width: 1920, height: 1140)
         guard let viewport = screen?.visibleFrame else { return preferred }
-        return NSSize(width: min(preferred.width, viewport.width), height: min(preferred.height, viewport.height))
+        return NSSize(width: min(preferred.width, viewport.width), height: min(preferred.height, max(1, viewport.height - 28)))
     }
 
     private func resizeChooser(for count: Int) {
