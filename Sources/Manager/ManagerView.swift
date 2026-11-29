@@ -17,6 +17,7 @@ struct ManagerView: View {
                 Section("设置") {
                     Label("通用", systemImage: "gearshape").tag("通用")
                     Label("打开", systemImage: "arrow.up.forward.app").tag("打开")
+                    Label("浏览器接管", systemImage: "globe").tag("浏览器接管")
                     Label("后缀管理", systemImage: "doc.text").tag("后缀管理")
                     Label("脚本工具", systemImage: "terminal").tag("脚本工具")
                     Label("权限设置", systemImage: "lock.shield").tag("权限设置")
@@ -33,11 +34,12 @@ struct ManagerView: View {
             VStack(spacing: 0) {
                 switch store.page {
                 case "通用": GeneralPreferencesView()
+                case "浏览器接管": BrowserTakeoverPreferencesView(store: store)
                 case "后缀管理": SuffixSettingsView(store: store)
                 case "脚本工具": ScriptPreferencesView()
                 case "权限设置": PermissionSettingsView()
                 case "检查文件": FileCheckView()
-                default: OpeningPreferencesView(store: store)
+                default: OpeningPreferencesView()
                 }
                 if store.page == "后缀管理" {
                     Divider()

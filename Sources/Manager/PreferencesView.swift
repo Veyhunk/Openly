@@ -38,13 +38,10 @@ struct GeneralPreferencesView: View {
 }
 
 struct OpeningPreferencesView: View {
-    @Bindable var store: AppStore
     @NativeState private var takeover = OpenlyPreferences.takeoverEnabled
     @NativeState private var single = OpenlyPreferences.autoOpenSingleOption
     @NativeState private var advanced = OpenlyPreferences.advancedRoutingMode
     @NativeState private var prefs = OpenlyPreferences.routing
-    @NativeState private var browser = "com.google.Chrome"
-    @NativeState private var extensionID = ""
 
     var body: some View {
         Form {
@@ -73,47 +70,12 @@ struct OpeningPreferencesView: View {
                 }
                 Toggle("记住自定义打开方式", isOn: $prefs.rememberCustom)
             }
-            Section("网页链接") {
-                ForEach(["http","https"], id: \.self) { scheme in
-                    LabeledContent(scheme.uppercased(), value: AssociationService.name(AssociationService.current("scheme:" + scheme)))
-                }
-                HStack {
-                    Button("启用网页接管…") { store.prepareWeb() }
-                    let records = store.state.records.filter { $0.id.hasPrefix("scheme:") && RoutingRules.isOpenly($0.targetAppID) }
-                    Button("恢复默认浏览器…") { store.prepareRestore(records) }.disabled(records.isEmpty)
-                }
-            }
-            Section("浏览器扩展") {
-                Picker("浏览器", selection: $browser) {
-                    Text("Chrome").tag("com.google.Chrome")
-                    Text("Edge").tag("com.microsoft.edgemac")
-                    Text("Chromium").tag("org.chromium.Chromium")
-                    Text("Chrome for Testing").tag("com.google.Chrome.forTesting")
-                }
-                TextField("扩展 ID", text: $extensionID)
-                LabeledContent("连接状态", value: BrowserBridge.connectionHint(appID: browser, extensionID: store.state.bridgeIDs[browser]))
-                HStack {
-                    Button("连接扩展") {
-                        do {
-                            try BrowserBridge.install(appID: browser, extensionID: extensionID)
-                            store.state.bridgeIDs[browser] = extensionID
-                            store.persist()
-                        } catch { store.error = error.localizedDescription }
-                    }.disabled(!BrowserBridge.validExtensionID(extensionID))
-                    Button("打开安装说明") {
-                        if let url = Bundle.main.resourceURL?.appendingPathComponent("BrowserExtension") {
-                            NSWorkspace.shared.open(url)
-                        }
-                    }
-                }
-            }
         }
         .formStyle(.grouped)
         .onChange(of: takeover) { OpenlyPreferences.takeoverEnabled = takeover }
         .onChange(of: single) { OpenlyPreferences.autoOpenSingleOption = single }
         .onChange(of: advanced) { OpenlyPreferences.advancedRoutingMode = advanced }
         .onChange(of: prefs) { OpenlyPreferences.routing = prefs }
-        .onChange(of: browser) { extensionID = store.state.bridgeIDs[browser] ?? "" }
     }
 }
 

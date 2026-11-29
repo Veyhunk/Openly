@@ -85,7 +85,7 @@ struct OpenlyMain {
         router.onResume = { [weak self] in self?.showChooser() }
         router.onShowBrowserSettings = { [weak self] in
             self?.showManager()
-            self?.store?.page = "打开"
+            self?.store?.page = "浏览器接管"
         }
         router.onShowPermissions = { [weak self] in
             self?.showManager()

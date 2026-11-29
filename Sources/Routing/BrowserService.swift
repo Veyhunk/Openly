@@ -134,7 +134,7 @@ enum BrowserService {
         try JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted]).write(to: folder.appendingPathComponent("com.openly.bridge.json"), options: .atomic)
     }
     static func request(app: AppInfo, profile: String, extensionID: String, payload: [String: Any]) async throws -> Data {
-        guard validExtensionID(extensionID) else { throw OpenlyError("请在打开接管页连接浏览器扩展") }
+        guard validExtensionID(extensionID) else { throw OpenlyError("请在「浏览器接管」中连接扩展") }
         let folder = StateFiles.root.appendingPathComponent("bridge")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let token = UUID().uuidString
@@ -154,6 +154,6 @@ enum BrowserService {
             }
             try await Task.sleep(for: .milliseconds(200))
         }
-        throw OpenlyError("扩展未响应。请确认当前个人资料已安装扩展，并在接管页配置正确 ID。")
+        throw OpenlyError("扩展未响应。请确认当前个人资料已安装扩展，并在「浏览器接管」中配置正确 ID。")
     }
 }
