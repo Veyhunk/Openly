@@ -51,29 +51,18 @@ struct RouteView: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            VStack(spacing: 8) {
-                header.focusEffectDisabled()
-                if showSearch { searchField.focusEffectDisabled() }
-                if !model.isSingle, model.queue.grouped { groupBar.focusEffectDisabled() }
-                if model.isSingle { openingPane }
-                else {
-                    HStack(alignment: .top, spacing: 0) {
-                        itemList.focusEffectDisabled().frame(minWidth: 205, idealWidth: 285, maxWidth: 355)
-                        Divider()
-                        openingPane
-                    }
-                    .background(.background.opacity(0.3), in: RoundedRectangle(cornerRadius: 13))
+            if model.advancedMode {
+                panelContent.frame(maxHeight: .infinity, alignment: .top)
+            } else {
+                ScrollViewReader { proxy in
+                    ScrollView(.vertical) { panelContent }
+                        .scrollIndicators(.visible)
+                        .defaultScrollAnchor(.top)
+                        .onChange(of: focus) {
+                            if case .app(let id) = focus { proxy.scrollTo(id) }
+                        }
                 }
-                if let error = model.error {
-                    Text(error).font(.callout).foregroundStyle(.red)
-                        .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
-                }
-                if !model.isSingle { footer.focusEffectDisabled() }
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 30)
-            .padding(.bottom, 13)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
 
             if case .group = drag, let location = dragLocation {
                 Text("分组合并").font(.callout.weight(.semibold))
@@ -113,6 +102,32 @@ struct RouteView: View {
         .sheet(item: $itemDetail) { itemDetailSheet($0).focusEffectDisabled() }
         .sheet(item: $moving) { moveSheet($0.id).focusEffectDisabled() }
         .sheet(isPresented: $model.showCommandEditor) { commandEditor.focusEffectDisabled() }
+    }
+
+    private var panelContent: some View {
+        VStack(spacing: 8) {
+            header.focusEffectDisabled()
+            if showSearch { searchField.focusEffectDisabled() }
+            if !model.isSingle, model.queue.grouped { groupBar.focusEffectDisabled() }
+            if model.isSingle { openingPane }
+            else {
+                HStack(alignment: .top, spacing: 0) {
+                    itemList.focusEffectDisabled().frame(minWidth: 205, idealWidth: 285, maxWidth: 355)
+                    Divider()
+                    openingPane
+                }
+                .background(.background.opacity(0.3), in: RoundedRectangle(cornerRadius: 13))
+            }
+            if let error = model.error {
+                Text(error).font(.callout).foregroundStyle(.red)
+                    .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
+            }
+            if !model.isSingle { footer.focusEffectDisabled() }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 30)
+        .padding(.bottom, 13)
+        .frame(maxWidth: .infinity, alignment: .top)
     }
 
     private var header: some View {
@@ -211,19 +226,25 @@ struct RouteView: View {
     private var itemList: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("待打开项目").font(.headline)
-            ScrollView(.vertical) {
-                LazyVStack(spacing: 3) {
-                    if model.queue.grouped {
-                        ForEach(model.activeGroup?.items ?? []) { itemRow($0, group: nil) }
-                    } else {
-                        ForEach(model.groups) { group in
-                            ForEach(group.items) { itemRow($0, group: group) }
-                        }
-                    }
-                }.padding(2)
-            }.scrollIndicators(.automatic)
+            if model.advancedMode {
+                ScrollView(.vertical) { itemRows }
+            } else {
+                itemRows
+            }
         }
         .padding(9)
+    }
+
+    private var itemRows: some View {
+        LazyVStack(spacing: 3) {
+            if model.queue.grouped {
+                ForEach(model.activeGroup?.items ?? []) { itemRow($0, group: nil) }
+            } else {
+                ForEach(model.groups) { group in
+                    ForEach(group.items) { itemRow($0, group: group) }
+                }
+            }
+        }.padding(2)
     }
 
     private func itemRow(_ item: OpenRequest, group: PendingOpenGroup?) -> some View {
@@ -367,13 +388,13 @@ struct RouteView: View {
                     }.labelsHidden().pickerStyle(.segmented).frame(width: 100).focusEffectDisabled()
                 }
             }
-            if model.advancedMode && model.layout == .vertical { verticalOptions }
-            else {
+            if !model.advancedMode {
                 appGrid
                 if showTools { toolOptions.focusEffectDisabled() }
-                else if model.advancedMode, let app = model.visibleApp {
-                    ScrollView(.vertical) { horizontalOptions(app).focusEffectDisabled() }
-                }
+            } else if model.layout == .vertical {
+                verticalOptions
+            } else {
+                advancedHorizontalOptions
             }
         }
         .padding(model.isSingle ? 0 : 9)
@@ -492,31 +513,51 @@ struct RouteView: View {
 
     private var appGrid: some View {
         let slot = appIconSize + 25
+        let defaultID = model.defaultAppID
+        return LazyVGrid(columns: Array(repeating: GridItem(.fixed(slot), spacing: 7), count: columns), spacing: 5) {
+            ForEach(model.candidates) { app in appCard(app, isDefault: app.id == defaultID).id(app.id) }
+            if !model.tools.isEmpty {
+                specialCard("脚本工具", id: "tools", symbol: "terminal") { showTools = true }.id("tools")
+            }
+            specialCard("自定义", id: "custom", symbol: "plus", action: chooseCustom).id("custom")
+        }
+        .padding(.vertical, 4)
+        .frame(maxWidth: .infinity, alignment: model.isSingle ? .center : .leading)
+    }
+
+    private var advancedHorizontalOptions: some View {
         let row = appIconSize + 37
         let rows = (appIDs.count + columns - 1) / columns
-        let reservedHeight: CGFloat = model.advancedMode ? 220 : 75
-        let availableRows = max(1, Int((panelSize.height - reservedHeight) / row))
-        let visibleRows = min(rows, availableRows, model.isSingle && !model.advancedMode ? 3 : 2)
-        let defaultID = model.defaultAppID
-        return ScrollView(.vertical) {
-            LazyVGrid(columns: Array(repeating: GridItem(.fixed(slot), spacing: 7), count: columns), spacing: 5) {
-                ForEach(model.candidates) { app in appCard(app, isDefault: app.id == defaultID) }
-                if !model.tools.isEmpty { specialCard("脚本工具", id: "tools", symbol: "terminal") { showTools = true } }
-                specialCard("自定义", id: "custom", symbol: "plus", action: chooseCustom)
+        let availableRows = max(1, Int((panelSize.height - 220) / row))
+        let visibleRows = min(rows, availableRows, 2)
+        let hasMoreApps = rows > visibleRows
+        return VStack(alignment: .leading, spacing: 8) {
+            ScrollView(.vertical) { appGrid }
+                .scrollIndicators(hasMoreApps ? .visible : .hidden)
+                .frame(height: row * CGFloat(visibleRows) + 8)
+            Rectangle()
+                .fill(.secondary.opacity(0.4))
+                .frame(height: 1)
+            if hasMoreApps {
+                Label("向下滚动查看更多 App", systemImage: "chevron.down")
+                    .font(.caption).foregroundStyle(.secondary)
             }
-            .padding(.vertical, 4)
-            .frame(maxWidth: .infinity, alignment: model.isSingle ? .center : .leading)
+            ScrollView(.vertical) {
+                if showTools { toolOptions.focusEffectDisabled() }
+                else if let app = model.visibleApp { horizontalOptions(app).focusEffectDisabled() }
+            }
         }
-        .frame(height: row * CGFloat(visibleRows) + 8)
     }
 
     private func appCard(_ app: AppInfo, isDefault: Bool) -> some View {
         let size = appIconSize
         let selected = !showTools && model.visibleApp?.id == app.id
-        return Button {
-            showTools = false; profileID = nil
+        let choose = {
+            showTools = false
+            profileID = nil
             model.chooseApp(app)
-        } label: {
+        }
+        return Button(action: choose) {
             VStack(spacing: 4) {
                 openingAppIcon(app, size: size, isDefault: isDefault).padding(5)
                     .background(selected ? Color.secondary.opacity(0.25) : .clear,
@@ -525,7 +566,11 @@ struct RouteView: View {
             }.frame(maxWidth: .infinity)
         }
         .buttonStyle(.plain).help(app.name)
-        .modifier(AppKeyNavigation(focus: $focus, id: app.id, ids: appIDs, columns: columns))
+        .modifier(AppKeyNavigation(focus: $focus, id: app.id, ids: appIDs, columns: columns,
+                                   onReturn: model.advancedMode ? nil : {
+            choose()
+            if !model.isSingle { model.submit(.group) }
+        }))
     }
 
     private func openingAppIcon(_ app: AppInfo, size: CGFloat, isDefault: Bool) -> some View {
@@ -829,6 +874,7 @@ private struct AppKeyNavigation: ViewModifier {
     var id: String
     var ids: [String]
     var columns: Int
+    var onReturn: (() -> Void)? = nil
 
     func body(content: Content) -> some View {
         content.focusable().focused(focus, equals: .app(id))
@@ -840,6 +886,11 @@ private struct AppKeyNavigation: ViewModifier {
                 case .down: _ = move(columns)
                 @unknown default: break
                 }
+            }
+            .onKeyPress(.return, phases: .down) { _ in
+                guard let onReturn else { return .ignored }
+                onReturn()
+                return .handled
             }
             .onKeyPress(.tab, phases: .down) { press in move(press.modifiers.contains(.shift) ? -1 : 1) }
     }
