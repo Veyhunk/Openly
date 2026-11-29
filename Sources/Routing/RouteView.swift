@@ -396,7 +396,7 @@ struct RouteView: View {
                         VStack(alignment: .leading, spacing: 3) {
                             ForEach(sections(for: app), id: \.id) { section in
                                 HStack(alignment: .top, spacing: 6) {
-                                    if BrowserService.isChromium(app.id) {
+                                    if BrowserService.isChromium(app.id) || section.id == "native-windows" {
                                         Text(section.title).font(.caption).frame(width: 65, alignment: .leading)
                                     }
                                     optionGrid(section.options, app: app)
@@ -423,7 +423,12 @@ struct RouteView: View {
     private func sections(for app: AppInfo) -> [OptionSection] {
         var results: [OptionSection] = []
         for option in model.options(for: app) {
-            let key = option.mode == "temporary" ? "temporary" : option.profile
+            let key: String
+            switch option.mode {
+            case "temporary": key = "temporary"
+            case "scriptBrowserWindow": key = "native-windows"
+            default: key = option.profile
+            }
             if let index = results.firstIndex(where: { $0.id == key }) { results[index].options.append(option) }
             else { results.append(OptionSection(id: key, title: option.section, options: [option])) }
         }
@@ -445,7 +450,11 @@ struct RouteView: View {
                     }
                 }
             }
-            if let current { optionGrid(current.options, app: app) }
+            if BrowserService.isChromium(app.id) {
+                if let current { optionGrid(current.options, app: app) }
+            } else {
+                ForEach(all, id: \.id) { section in optionGrid(section.options, app: app) }
+            }
             targetStatus(app)
         }.frame(maxWidth: .infinity, alignment: .leading)
             .padding(2)
@@ -475,6 +484,14 @@ struct RouteView: View {
             }
             if details.needsBrowserSetup {
                 Button("设置浏览器扩展…") { model.onShowBrowserSettings?() }.buttonStyle(.link)
+            }
+        }
+        if let automation = model.automationTargets[app.id] {
+            if let message = automation.message { Text(message).font(.caption).foregroundStyle(.secondary) }
+            if automation.canRequest {
+                Button("通过 macOS 自动化读取已有窗口…") {
+                    model.loadBrowserAutomation(for: app.id, requested: true)
+                }.buttonStyle(.link)
             }
         }
     }

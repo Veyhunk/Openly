@@ -10,6 +10,7 @@ struct RouteOption: Identifiable, Sendable, Equatable {
     var windowToken: UUID?
     var browserWindowID: Int?
     var groupID: Int?
+    var scriptWindow: ScriptBrowserWindow?
 
     static let standard = Self(id: "default", section: "打开方式", title: "默认", mode: "workspace")
 }

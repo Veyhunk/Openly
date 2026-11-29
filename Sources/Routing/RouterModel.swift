@@ -1,4 +1,5 @@
 import AppKit
+import Carbon
 import Observation
 import UniformTypeIdentifiers
 
@@ -18,6 +19,12 @@ struct AppTargetDetails {
     var needsBrowserSetup = false
 }
 
+struct BrowserAutomationTargets {
+    var options: [RouteOption] = []
+    var message: String?
+    var canRequest = false
+}
+
 @MainActor @Observable
 final class RouterModel {
     private(set) var queue = OpenQueue(grouped: OpenlyPreferences.routing.autoGroup)
@@ -31,6 +38,7 @@ final class RouterModel {
     var layout = OpenlyPreferences.routing.layout
     private(set) var settings = OpenlyPreferences.routing
     private(set) var details: [String: AppTargetDetails] = [:]
+    private(set) var automationTargets: [String: BrowserAutomationTargets] = [:]
     private(set) var busy = false
     private(set) var loadingApps = false
     private(set) var error: String?
@@ -391,9 +399,35 @@ final class RouterModel {
     }
 
     func options(for app: AppInfo) -> [RouteOption] {
-        details[app.id]?.options ?? (BrowserService.isChromium(app.id)
+        let standard = details[app.id]?.options ?? (BrowserService.isChromium(app.id)
             ? [RouteOption(id: "temporary", section: "临时会话", title: "默认", mode: "temporary")]
             : [.standard])
+        return standard + (automationTargets[app.id]?.options ?? [])
+    }
+
+    func loadBrowserAutomation(for appID: String, requested: Bool = false) {
+        guard advancedMode, BrowserAutomation.supports(appID) else { return }
+        guard let permission = BrowserAutomation.permission(for: appID) else {
+            automationTargets[appID] = BrowserAutomationTargets(message: "浏览器未运行，或有多个浏览器进程。可在浏览器准备好后刷新。")
+            return
+        }
+        guard permission == noErr || requested else {
+            automationTargets[appID] = BrowserAutomationTargets(canRequest: true)
+            return
+        }
+        do {
+            let nativeWindows = try BrowserAutomation.windows(for: appID)
+            let options = nativeWindows.map { window in
+                RouteOption(id: "native:\(window.processID):\(window.id)", section: "已有窗口",
+                            title: "窗口·" + window.title, mode: "scriptBrowserWindow", scriptWindow: window)
+            }
+            automationTargets[appID] = BrowserAutomationTargets(
+                options: options,
+                message: options.isEmpty ? "当前没有可用的浏览器窗口。" : nil
+            )
+        } catch {
+            automationTargets[appID] = BrowserAutomationTargets(message: error.localizedDescription, canRequest: true)
+        }
     }
 
     func refreshTargetsIfAccessibilityChanged() {
@@ -410,7 +444,16 @@ final class RouterModel {
         let id = app.id
         targetTasks[id] = Task {
             defer { if !Task.isCancelled { targetTasks[id] = nil } }
-            if BrowserService.isChromium(id) {
+            loadBrowserAutomation(for: id)
+            if id == BrowserAutomation.safariID {
+                var options: [RouteOption] = [.standard]
+                let trusted = WindowAccess.trusted
+                lastAccessibilityTrust = trusted
+                if trusted, WindowAccess.newWindowAction(appID: id) != nil {
+                    options.append(.init(id: "new", section: "打开方式", title: "新窗口", mode: "new"))
+                }
+                details[id] = AppTargetDetails(options: options)
+            } else if BrowserService.isChromium(id) {
                 let result = await Task.detached { BrowserService.profileReadResult(id) }.value
                 guard !Task.isCancelled, advancedMode else { return }
                 var snapshots: [String: BrowserSnapshot] = [:]
@@ -421,7 +464,7 @@ final class RouterModel {
                 let connection = BrowserBridge.connectionHint(appID: id, extensionID: bridgeID)
                 var messages: [String] = []
                 if denied { messages.append("允许 Openly 访问浏览器资料后可读取其他身份。") }
-                if !bridgeReady { messages.append("已有窗口：\(connection)。") }
+                if !bridgeReady { messages.append("身份分组与标签组：\(connection)。") }
                 else if !running { messages.append("浏览器未运行。启动后可刷新已有窗口。") }
                 @MainActor func update(loading: Bool) {
                     details[id] = AppTargetDetails(
@@ -499,6 +542,7 @@ final class RouterModel {
         for task in targetTasks.values { task.cancel() }
         targetTasks = [:]
         details = [:]
+        automationTargets = [:]
     }
 
     private func isVSCode(_ id: String) -> Bool {
@@ -604,6 +648,19 @@ final class RouterModel {
             return (opened, errors)
         }
         guard let app = appInfo(destination.appID, type: job.type) else { return ([], ["目标 App 已移除"]) }
+        if let window = destination.option?.scriptWindow {
+            var opened: [URL] = []
+            for url in job.urls {
+                do {
+                    try BrowserAutomation.open(url, in: window, appID: app.id)
+                    opened.append(url)
+                } catch {
+                    return (opened, [app.name + "：" + error.localizedDescription])
+                }
+            }
+            if job.type == .web { OpenlyPreferences.lastBrowserAppID = app.id }
+            return (opened, [])
+        }
         do {
             try await open(app, option: destination.option ?? .standard, urls: job.urls)
             if BrowserService.isChromium(app.id) && job.type == .web { OpenlyPreferences.lastBrowserAppID = app.id }

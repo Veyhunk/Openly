@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 @MainActor final class RoutingTests {
@@ -44,6 +45,22 @@ import Foundation
         XCTAssertEqual(restored, preferences)
         XCTAssertFalse(restored.prioritizeDefaultApp)
     }
+    func testBrowserAutomationCompilesAndUsesLiteralArguments() throws {
+        let address = "https://example.com/?q=\"quoted\"&x=two"
+        let result = try BrowserAutomation.execute(
+            "on echo(valueToReturn)\nreturn valueToReturn\nend echo",
+            handler: "echo", arguments: [NSAppleEventDescriptor(string: address)]
+        )
+        XCTAssertEqual(result.stringValue, address)
+
+        for id in [BrowserAutomation.safariID, "com.google.Chrome", "com.microsoft.edgemac"] {
+            guard AssociationService.appURL(id) != nil else { continue }
+            let script = NSAppleScript(source: BrowserAutomation.source(for: id))
+            var failure: NSDictionary?
+            precondition(script?.compileAndReturnError(&failure) == true, "\(id): \(String(describing: failure))")
+        }
+    }
+
     func testTemporaryBrowserArgumentsDoNotReusePersonalProfile() {
         let url = URL(string: "https://example.com/a?q=hello%20world")!
         let args = BrowserService.arguments(profile: "Profile 2", mode: "temporary", urls: [url], temporaryDirectory: URL(fileURLWithPath: "/tmp/Openly-test"))
@@ -185,6 +202,7 @@ func XCTAssertThrowsError<T>(_ expression: @autoclosure () throws -> T) { do { _
         try tests.testVersionedImportAndLegacyCompatibility()
         try tests.testSnapshotRoundTrip()
         try tests.testDefaultAppPriorityPreservesExistingPreferences()
+        try tests.testBrowserAutomationCompilesAndUsesLiteralArguments()
         tests.testTemporaryBrowserArgumentsDoNotReusePersonalProfile()
         tests.testBrowserArgumentsKeepURLAsSingleArgument()
         try tests.testBrowserProfileParserKeepsAllProfiles()
@@ -195,6 +213,6 @@ func XCTAssertThrowsError<T>(_ expression: @autoclosure () throws -> T) { do { _
         try tests.testCorruptStateIsPreserved()
         try tests.testAppGridDefaultsToSupportedApps()
         tests.testBrowserCardsEnumerateProfilesWindowsAndGroups()
-        print("PASS: 16 routing, recovery, import, isolation and queue checks")
+        print("PASS: 17 routing, recovery, import, isolation and queue checks")
     }
 }
