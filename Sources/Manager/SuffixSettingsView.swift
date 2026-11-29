@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 struct SuffixSettingsView: View {
@@ -26,6 +27,7 @@ struct SuffixSettingsView: View {
     @NativeState private var appSource = AppSource.all
     @NativeState private var listItem: ListItem? = .all
     @NativeState private var showPicker = false
+    @NativeState private var appPathDetails: AppInfo?
     @NativeState private var defaultTarget: String?
     @NativeState private var showAdd = false
     @NativeState private var newSuffix = ""
@@ -59,6 +61,20 @@ struct SuffixSettingsView: View {
                 showPicker = false
             }
         }
+        .sheet(item: $appPathDetails) { app in
+            VStack(alignment: .leading, spacing: 14) {
+                Label("App 路径", systemImage: "folder").font(.headline)
+                Text(app.name).font(.title3)
+                Text(app.path).font(.body.monospaced()).textSelection(.enabled)
+                HStack {
+                    Button("在访达中显示") { reveal(app) }
+                    Spacer()
+                    Button("完成") { appPathDetails = nil }.keyboardShortcut(.defaultAction)
+                }
+            }
+            .padding(22)
+            .frame(width: 520, alignment: .leading)
+        }
         .alert("添加文件后缀", isPresented: $showAdd) {
             TextField("例如 .pdf", text: $newSuffix)
             Button("取消", role: .cancel) {}
@@ -77,7 +93,8 @@ struct SuffixSettingsView: View {
     }
 
     private var sidebar: some View {
-        VStack(spacing: 0) {
+        let counts = sidebarCounts
+        return VStack(spacing: 0) {
             if category == .apps {
                 Picker("应用来源", selection: Binding(get: { appSource }, set: { source in
                     appSource = source
@@ -95,22 +112,30 @@ struct SuffixSettingsView: View {
                 listItem = item
                 store.selected.removeAll()
             })) {
-                Label(category == .apps ? "全部 App" : "全部", systemImage: category == .apps ? "square.grid.2x2" : "list.bullet")
-                    .tag(ListItem.all)
+                sidebarRow(.all, count: counts[.all, default: 0]) {
+                    Label(category == .apps ? "全部 App" : "全部", systemImage: category == .apps ? "square.grid.2x2" : "list.bullet")
+                }
                 switch category {
                 case .apps:
                     ForEach(listedApps) { app in
-                        HStack(spacing: 7) {
-                            AppIcon(path: app.path, size: 40)
-                            Text(app.name).lineLimit(1).help(app.name)
-                        }.tag(ListItem.app(app.id))
+                        let item = ListItem.app(app.id)
+                        sidebarRow(item, count: counts[item, default: 0]) {
+                            HStack(spacing: 7) {
+                                AppIcon(path: app.path, size: 40)
+                                Text(app.name).lineLimit(1).help(app.name)
+                            }
+                        }
+                        .contextMenu {
+                            Button("查看路径…") { appPathDetails = app }
+                            Button("在访达中显示") { reveal(app) }
+                        }
                     }
                 case .takeover:
-                    Text("已接管").tag(ListItem.claimed(true))
-                    Text("未接管").tag(ListItem.claimed(false))
+                    sidebarRow(.claimed(true), count: counts[.claimed(true), default: 0]) { Text("已接管") }
+                    sidebarRow(.claimed(false), count: counts[.claimed(false), default: 0]) { Text("未接管") }
                 default:
-                    ForEach(Set(categoryRows.map(\.category)).sorted(), id: \.self) { name in
-                        Text(name).tag(ListItem.type(name))
+                    ForEach(typeNames(in: counts), id: \.self) { name in
+                        sidebarRow(.type(name), count: counts[.type(name), default: 0]) { Text(name) }
                     }
                 }
             }
@@ -118,6 +143,46 @@ struct SuffixSettingsView: View {
             .focusEffectDisabled(category != .apps)
         }
         .frame(minWidth: 125, idealWidth: 170, maxWidth: 245)
+    }
+
+    private func sidebarRow<Label: View>(_ item: ListItem, count: Int, @ViewBuilder label: () -> Label) -> some View {
+        HStack(spacing: 6) {
+            label()
+            Spacer(minLength: 4)
+            Text(count, format: .number)
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("\(count) 个后缀")
+        }
+        .contentShape(Rectangle())
+        .tag(item)
+    }
+
+    private var sidebarCounts: [ListItem: Int] {
+        let rows = categoryRows
+        var counts: [ListItem: Int] = [.all: rows.count]
+        for row in rows {
+            switch category {
+            case .apps:
+                if let id = store.defaultAppID(for: row) { counts[.app(id), default: 0] += 1 }
+            case .takeover:
+                counts[.claimed(RoutingRules.isOpenly(row.appID)), default: 0] += 1
+            default:
+                counts[.type(row.category), default: 0] += 1
+            }
+        }
+        return counts
+    }
+
+    private func typeNames(in counts: [ListItem: Int]) -> [String] {
+        counts.keys.compactMap { item -> String? in
+            if case .type(let name) = item { return name }
+            return nil
+        }.sorted()
+    }
+
+    private func reveal(_ app: AppInfo) {
+        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: app.path)])
     }
 
     private var listedApps: [AppInfo] {
