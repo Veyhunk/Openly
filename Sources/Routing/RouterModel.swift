@@ -726,6 +726,8 @@ final class RouterModel {
             try await open(app, option: destination.option ?? .standard, urls: job.urls)
             if BrowserService.isChromium(app.id) && job.type == .web { OpenlyPreferences.lastBrowserAppID = app.id }
             return (job.urls, [])
+        } catch let error as BrowserBridgeOpenError {
+            return (Array(job.urls.prefix(error.opened)), [app.name + "：" + error.localizedDescription])
         } catch { return ([], [app.name + "：" + error.localizedDescription]) }
     }
 

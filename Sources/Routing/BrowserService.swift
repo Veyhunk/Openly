@@ -68,13 +68,18 @@ enum BrowserService {
     static func profileReadResult(_ id: String) -> BrowserProfileReadResult {
         let fallback = [BrowserProfile(id: "Default", name: "默认个人资料", account: nil)]
         let url = dataRoot(id).appendingPathComponent("Local State")
-        guard FileManager.default.fileExists(atPath: url.path) else { return .init(profiles: fallback, state: .missingFile) }
         let data: Data
         do { data = try Data(contentsOf: url) }
         catch {
             let nsError = error as NSError
-            let denied = nsError.domain == NSCocoaErrorDomain && nsError.code == NSFileReadNoPermissionError
-            return .init(profiles: fallback, state: denied ? .denied : .invalid)
+            let state: BrowserProfileAccessState
+            switch (nsError.domain, nsError.code) {
+            case (NSCocoaErrorDomain, NSFileReadNoPermissionError): state = .denied
+            case (NSCocoaErrorDomain, NSFileNoSuchFileError),
+                 (NSCocoaErrorDomain, NSFileReadNoSuchFileError): state = .missingFile
+            default: state = .invalid
+            }
+            return .init(profiles: fallback, state: state)
         }
         return parseProfiles(data: data)
     }
@@ -127,6 +132,13 @@ enum BrowserService {
     }
 }
 
+struct BrowserBridgeOpenError: LocalizedError {
+    let message: String
+    let opened: Int
+
+    var errorDescription: String? { message }
+}
+
 @MainActor enum BrowserBridge {
     static var extensionFolder: URL? {
         guard let folder = Bundle.main.resourceURL?.appendingPathComponent("BrowserExtension", isDirectory: true),
@@ -175,7 +187,12 @@ enum BrowserService {
         for _ in 0..<100 {
             try Task.checkCancellation()
             if let data = try? Data(contentsOf: result) {
-                if let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], let error = json["error"] as? String { throw OpenlyError(error) }
+                if let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], let error = json["error"] as? String {
+                    if payload["action"] as? String == "open", let opened = json["opened"] as? Int, opened > 0 {
+                        throw BrowserBridgeOpenError(message: error, opened: opened)
+                    }
+                    throw OpenlyError(error)
+                }
                 return data
             }
             try await Task.sleep(for: .milliseconds(200))
