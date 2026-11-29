@@ -19,6 +19,7 @@ struct ManagerView: View {
                 }
             }
             .listStyle(.sidebar)
+            .focusEffectDisabled()
             .navigationSplitViewColumnWidth(min: 150, ideal: 175, max: 210)
         } detail: {
             VStack(spacing: 0) {

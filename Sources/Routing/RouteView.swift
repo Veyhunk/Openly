@@ -42,13 +42,13 @@ struct RouteView: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             VStack(spacing: 8) {
-                header
-                if showSearch { searchField }
-                if !model.isSingle, model.queue.grouped { groupBar }
+                header.focusEffectDisabled()
+                if showSearch { searchField.focusEffectDisabled() }
+                if !model.isSingle, model.queue.grouped { groupBar.focusEffectDisabled() }
                 if model.isSingle { openingPane }
                 else {
                     HStack(alignment: .top, spacing: 0) {
-                        itemList.frame(minWidth: 180, idealWidth: 240, maxWidth: 310)
+                        itemList.focusEffectDisabled().frame(minWidth: 180, idealWidth: 240, maxWidth: 310)
                         Divider()
                         openingPane
                     }
@@ -58,7 +58,7 @@ struct RouteView: View {
                     Text(error).font(.callout).foregroundStyle(.red)
                         .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
                 }
-                if !model.isSingle { footer }
+                if !model.isSingle { footer.focusEffectDisabled() }
             }
             .padding(.horizontal, 16)
             .padding(.top, 30)
@@ -99,8 +99,8 @@ struct RouteView: View {
             else if showSearch { showSearch = false; model.search = ""; focusInitial() }
             else { model.onCancel?() }
         }
-        .sheet(item: $moving) { moveSheet($0.id) }
-        .sheet(isPresented: $model.showCommandEditor) { commandEditor }
+        .sheet(item: $moving) { moveSheet($0.id).focusEffectDisabled() }
+        .sheet(isPresented: $model.showCommandEditor) { commandEditor.focusEffectDisabled() }
     }
 
     private var header: some View {
@@ -236,9 +236,6 @@ struct RouteView: View {
             if hovering { hoveredItem = item }
             else if hoveredItem == item { hoveredItem = nil }
         }
-        .overlay {
-            if rowFocused { RoundedRectangle(cornerRadius: 7).strokeBorder(.tint, lineWidth: 1).allowsHitTesting(false) }
-        }
     }
 
     @ViewBuilder private func itemActions(_ item: URL) -> some View {
@@ -278,15 +275,15 @@ struct RouteView: View {
                         ForEach(OpeningLayout.allCases) { layout in
                             Image(systemName: layout.symbol).accessibilityLabel(layout.rawValue).tag(layout)
                         }
-                    }.labelsHidden().pickerStyle(.segmented).frame(width: 78)
+                    }.labelsHidden().pickerStyle(.segmented).frame(width: 78).focusEffectDisabled()
                 }
             }
             if model.advancedMode && model.layout == .vertical { verticalOptions }
             else {
                 appGrid
-                if showTools { toolOptions }
+                if showTools { toolOptions.focusEffectDisabled() }
                 else if model.advancedMode, let app = model.visibleApp {
-                    ScrollView(.vertical) { horizontalOptions(app) }
+                    ScrollView(.vertical) { horizontalOptions(app).focusEffectDisabled() }
                 }
             }
         }
@@ -383,11 +380,11 @@ struct RouteView: View {
                                 }
                             }
                             targetStatus(app)
-                        }.task(id: app.id) { model.loadTargets(for: app) }
+                        }.focusEffectDisabled().task(id: app.id) { model.loadTargets(for: app) }
                     }
                     Divider()
                 }
-                if !model.tools.isEmpty { toolOptions; Divider() }
+                if !model.tools.isEmpty { toolOptions.focusEffectDisabled(); Divider() }
                 Button("自定义", systemImage: "plus", action: chooseCustom)
                     .modifier(AppKeyNavigation(focus: $focus, id: "custom", ids: appIDs.filter { $0 != "tools" }, columns: 1))
             }.padding(3)

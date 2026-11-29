@@ -37,13 +37,14 @@ struct SuffixSettingsView: View {
             }
             .labelsHidden()
             .pickerStyle(.segmented)
+            .focusEffectDisabled()
             .frame(maxWidth: 480)
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
             Divider()
             HSplitView {
                 sidebar
-                suffixTable
+                suffixTable.focusEffectDisabled()
             }
         }
         .onChange(of: store.searchRequest) { searchFocused = true }
@@ -86,6 +87,7 @@ struct SuffixSettingsView: View {
                 }
                 .labelsHidden()
                 .pickerStyle(.segmented)
+                .focusEffectDisabled()
                 .padding(8)
             }
             List(selection: Binding(get: { listItem }, set: { item in
@@ -112,6 +114,7 @@ struct SuffixSettingsView: View {
                 }
             }
             .listStyle(.sidebar)
+            .focusEffectDisabled(category != .apps)
         }
         .frame(minWidth: 125, idealWidth: 170, maxWidth: 245)
     }
