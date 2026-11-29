@@ -53,6 +53,7 @@ struct PlannedChange: Identifiable, Sendable {
     var previousAppID: String?
     var targetAppID: String
     var issue: String?
+    var changesFallbackOnly = false
     var label: String { id.hasPrefix("scheme:") ? String(id.dropFirst(7)).uppercased() : extensions.map { "." + $0 }.joined(separator: ", ") }
 }
 
@@ -106,6 +107,7 @@ struct LocalState: Codable, Sendable {
     var records: [AssociationRecord] = []
     var apps: [AppInfo] = []
     var bridgeIDs: [String: String] = [:]
+    var customExtensions: [String]?
 }
 
 enum StateFiles {

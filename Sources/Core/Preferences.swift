@@ -2,6 +2,11 @@ import Foundation
 
 @MainActor
 enum OpenlyPreferences {
+    static var settingsPane: String {
+        get { UserDefaults.standard.string(forKey: "settingsPane") ?? "打开" }
+        set { UserDefaults.standard.set(newValue, forKey: "settingsPane") }
+    }
+
     static let didChange = Notification.Name("Openly.preferencesDidChange")
     private static let defaults: UserDefaults = {
         let shared = UserDefaults(suiteName: "com.openly.app") ?? UserDefaults.standard

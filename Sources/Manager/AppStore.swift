@@ -4,18 +4,12 @@ import UniformTypeIdentifiers
 
 @MainActor @Observable
 final class AppStore {
-    var page = "首页"
+    var page = OpenlyPreferences.settingsPane
     var rows: [FileTypeRow] = []
     var apps: [AppInfo] = []
     var selected = Set<String>()
-    var appSelection: String?
     var search = ""
     var searchRequest = 0
-    var appSearch = ""
-    var appOrigin = "全部"
-    var category = "全部"
-    var source = "全部"
-    var appScope = "全部相关"
     var loading = false
     var error: String?
     var status = "准备就绪"
@@ -25,6 +19,7 @@ final class AppStore {
     var results: [OperationResult] = []
     var showPlan = false
     var showResults = false
+    var presentResultsAfterPlan = false
     var busy = false
     var stop = false
     var restoring = false
@@ -35,21 +30,28 @@ final class AppStore {
     init() {
         do { state = try StateFiles.read(); apps = state.apps } catch { stateReadable = false; self.error = "配置读取失败：\(error.localizedDescription)" }
     }
-    var categories: [String] { ["全部"] + Set(rows.map(\.category)).sorted() }
-    var selectedApp: AppInfo? { apps.first { $0.id == appSelection } }
-    var visibleApps: [AppInfo] { apps.filter { app in
-        (appSearch.isEmpty || app.name.localizedCaseInsensitiveContains(appSearch) || app.id.localizedCaseInsensitiveContains(appSearch)) && (appOrigin == "全部" || (appOrigin == "系统应用" ? app.isSystemApp : !app.isSystemApp))
-    } }
-    var filteredRows: [FileTypeRow] {
-        rows.filter { row in
-            let match = search.isEmpty || row.id.localizedCaseInsensitiveContains(RoutingRules.normalize(search)) || row.description.localizedCaseInsensitiveContains(search) || row.appName.localizedCaseInsensitiveContains(search)
-            let cat = category == "全部" || row.category == category
-            let origin = source == "全部" || (source == "系统应用" && row.isSystem) || (source == "第三方应用" && row.appID != nil && !row.isSystem) || (source == "未找到默认应用" && row.appID == nil)
-            guard page == "应用", let app = selectedApp else { return match && cat && origin }
-            let declared = app.supportedExtensions.contains(row.id)
-            let current = row.appID == app.id
-            return match && (appScope == "当前默认" ? current : appScope == "声明支持" ? declared : declared || current)
+    func defaultAppID(for row: FileTypeRow) -> String? {
+        guard RoutingRules.isOpenly(row.appID) else { return row.appID }
+        return state.records.first { $0.id == row.typeID }?.previousAppID
+    }
+
+    func addSuffix(_ input: String) async {
+        let suffix = RoutingRules.normalize(input)
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_+"))
+        guard !suffix.isEmpty, suffix.unicodeScalars.allSatisfy(allowed.contains), RoutingRules.typeID(suffix) != nil else {
+            error = "请输入单个有效的文件后缀，例如 .pdf"
+            return
         }
+        guard stateReadable else { error = "本地配置无法读取"; return }
+        if !rows.contains(where: { $0.id == suffix }) {
+            var updated = state
+            updated.customExtensions = Set((state.customExtensions ?? []) + [suffix]).sorted()
+            do { try StateFiles.write(updated); state = updated }
+            catch { self.error = error.localizedDescription; return }
+            await refresh()
+        }
+        search = suffix
+        selected = [suffix]
     }
     func refresh() async {
         guard !loading else { return }
@@ -60,6 +62,7 @@ final class AppStore {
         var names = Set(info.map { RoutingRules.normalize($0.ext) })
         names.formUnion(loaded.flatMap(\.supportedExtensions))
         names.formUnion(state.records.flatMap(\.extensions))
+        names.formUnion(state.customExtensions ?? [])
         let lookup = Dictionary(info.map { (RoutingRules.normalize($0.ext), ($0.desc ?? "", $0.category ?? "其他")) }, uniquingKeysWith: { a, _ in a })
         var newRows: [FileTypeRow] = []
         for (i, ext) in names.sorted().enumerated() {
@@ -72,7 +75,7 @@ final class AppStore {
         rows = newRows
         state.apps = apps
         persist()
-        selected.formIntersection(Set(filteredRows.map(\.id)))
+        selected.formIntersection(Set(rows.map(\.id)))
         status = "\(rows.count) 种格式 · 更新于 \(Date().formatted(date: .omitted, time: .shortened))"
     }
     func persist() {
@@ -84,6 +87,27 @@ final class AppStore {
         plan = RoutingRules.plan(exts, target: target, current: AssociationService.current)
         presentPlan()
     }
+    func prepareDefault(_ extensions: [String], target: String) {
+        restoring = false
+        plan = RoutingRules.plan(extensions, target: target, current: AssociationService.current).map { change in
+            var change = change
+            change.changesFallbackOnly = RoutingRules.isOpenly(change.previousAppID)
+            return change
+        }
+        presentPlan()
+    }
+
+    func prepareCancelTakeover(_ rows: [FileTypeRow]) {
+        let byType = Dictionary(grouping: rows.filter { RoutingRules.isOpenly($0.appID) }, by: \.typeID)
+        let records = byType.keys.sorted().map { id in
+            state.records.first { $0.id == id } ?? AssociationRecord(
+                id: id, extensions: byType[id, default: []].map(\.id),
+                previousAppID: nil, targetAppID: RoutingRules.managerID
+            )
+        }
+        prepareRestore(records)
+    }
+
     func prepareWeb() {
         restoring = false
         plan = ["http", "https"].map { PlannedChange(id: "scheme:\($0)", extensions: [], previousAppID: AssociationService.current("scheme:\($0)"), targetAppID: RoutingRules.managerID) }
@@ -120,6 +144,20 @@ final class AppStore {
                 results.append(.init(id: change.id, label: change.label, status: .failure, detail: "当前关联已改变，请重新预览")); continue
             }
             do {
+                if change.changesFallbackOnly {
+                    guard RoutingRules.isOpenly(before), !RoutingRules.isOpenly(targetAppID) else {
+                        throw OpenlyError("接管状态已改变，请重新预览")
+                    }
+                    var updated = state
+                    let extensions = Set(change.extensions + (state.records.first { $0.id == change.id }?.extensions ?? []))
+                    updated.records.removeAll { $0.id == change.id }
+                    updated.records.append(.init(id: change.id, extensions: extensions.sorted(),
+                                                 previousAppID: targetAppID, targetAppID: RoutingRules.managerID))
+                    try StateFiles.write(updated)
+                    state = updated
+                    results.append(.init(id: change.id, label: change.label, status: .success, detail: AssociationService.name(targetAppID)))
+                    continue
+                }
                 if before == targetAppID {
                     if restoring { state.records.removeAll { $0.id == change.id }; try StateFiles.write(state) }
                     results.append(.init(id: change.id, label: change.label, status: .skipped, detail: "当前已是所选应用")); continue
@@ -146,7 +184,8 @@ final class AppStore {
                 results.append(.init(id: change.id, label: change.label, status: .failure, detail: error.localizedDescription))
             }
         }
-        showPlan = false; showResults = true
+        presentResultsAfterPlan = true
+        showPlan = false
         await refresh()
     }
     func exportConfig() {

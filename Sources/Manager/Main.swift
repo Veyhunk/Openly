@@ -218,7 +218,7 @@ struct OpenlyMain {
     }
     @objc func toggleTakeover() { OpenlyPreferences.takeoverEnabled.toggle(); configureStatusItem() }
     @objc func toggleAdvancedMode() { OpenlyPreferences.advancedRoutingMode.toggle(); configureStatusItem() }
-    @objc func openPreferences() { showManager(); store?.page = "偏好设置" }
+    @objc func openPreferences() { showManager() }
     @objc func preferencesChanged() { applyActivationPolicy(); configureStatusItem() }
     func applyActivationPolicy() {
         let window = managerWindow
@@ -239,13 +239,15 @@ struct OpenlyMain {
         else if let scheme = url.scheme { key = "scheme:\(scheme.lowercased())" }
         else { key = nil }
         guard let key else { return nil }
+        let current = AssociationService.current(key)
+        if let current, !RoutingRules.isOpenly(current) { return current }
+        if let record = state.records.first(where: { $0.id == key && RoutingRules.isOpenly($0.targetAppID) }),
+           let previous = record.previousAppID, !RoutingRules.isOpenly(previous), AssociationService.appURL(previous) != nil {
+            return previous
+        }
         if key.hasPrefix("scheme:"), let browser = OpenlyPreferences.lastBrowserAppID, AssociationService.appURL(browser) != nil {
             return browser
         }
-        let current = AssociationService.current(key)
-        if let record = state.records.first(where: { $0.id == key && RoutingRules.isOpenly($0.targetAppID) }),
-           let previous = record.previousAppID, !RoutingRules.isOpenly(previous) { return previous }
-        if !RoutingRules.isOpenly(current) { return current }
         return nil
     }
     func openOriginal(_ urls: [URL]) async {
