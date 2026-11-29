@@ -37,6 +37,7 @@ struct RouteView: View {
     @NativeState private var showSearch = false
     @NativeState private var showTools = false
     @NativeState private var profileID: String?
+    @NativeState private var pendingKeyboardApp: AppInfo?
     @NativeState private var showBrowserWindows = false
     @NativeState private var browserWindowAppID = ""
     @NativeState private var width: CGFloat = 560
@@ -85,9 +86,19 @@ struct RouteView: View {
         .onChange(of: model.activeGroupID) {
             showTools = model.activeGroup.flatMap(model.destination(for:))?.toolID != nil
             profileID = nil
+            pendingKeyboardApp = nil
         }
         .onChange(of: model.searchRequest) { startSearch() }
-        .onChange(of: model.layout) { profileID = nil }
+        .onChange(of: model.layout) { profileID = nil; pendingKeyboardApp = nil }
+        .onChange(of: model.advancedMode) { pendingKeyboardApp = nil }
+        .onChange(of: pendingKeyboardApp.flatMap { model.details[$0.id]?.loading }) {
+            finishKeyboardAppSelection()
+        }
+        .onChange(of: focus) {
+            if let pendingKeyboardApp, let focus, focus != .app(pendingKeyboardApp.id) {
+                self.pendingKeyboardApp = nil
+            }
+        }
         .onChange(of: model.loadingApps) {
             if !model.loadingApps, focus == nil { focusInitial() }
         }
@@ -567,10 +578,53 @@ struct RouteView: View {
         }
         .buttonStyle(.plain).help(app.name)
         .modifier(AppKeyNavigation(focus: $focus, id: app.id, ids: appIDs, columns: columns,
-                                   onReturn: model.advancedMode ? nil : {
+                                   loopTab: model.advancedMode && model.isSingle,
+                                   onReturn: appReturnAction(app, choose: choose)))
+    }
+
+    private func appReturnAction(_ app: AppInfo, choose: @escaping () -> Void) -> (() -> Void)? {
+        if model.advancedMode {
+            guard model.isSingle else { return nil }
+            return {
+                guard !model.busy else { return }
+                choose()
+                pendingKeyboardApp = app
+                finishKeyboardAppSelection()
+            }
+        }
+        return {
             choose()
             if !model.isSingle { model.submit(.group) }
-        }))
+        }
+    }
+
+    private func finishKeyboardAppSelection() {
+        guard let app = pendingKeyboardApp, model.advancedMode, model.isSingle,
+              model.visibleApp?.id == app.id, !model.busy, model.details[app.id]?.loading == false else { return }
+        pendingKeyboardApp = nil
+        let choices = model.options(for: app)
+        guard let first = choices.first else { return }
+        if choices.count == 1 { model.choose(first, app: app) }
+        else { focusOption(first, app: app) }
+    }
+
+    private func focusOption(_ option: RouteOption, app: AppInfo) {
+        if model.layout == .horizontal, BrowserService.isChromium(app.id) {
+            profileID = sections(for: app).first { $0.options.contains(where: { $0.id == option.id }) }?.id
+        }
+        DispatchQueue.main.async { focus = .option(app.id + ":" + option.id) }
+    }
+
+    private func moveOption(_ option: RouteOption, app: AppInfo, backwards: Bool) -> KeyPress.Result {
+        let choices = model.options(for: app)
+        guard let index = choices.firstIndex(where: { $0.id == option.id }) else { return .ignored }
+        if index == 0 && backwards {
+            focus = .app(app.id)
+        } else {
+            let next = (index + (backwards ? -1 : 1)) % choices.count
+            focusOption(choices[next], app: app)
+        }
+        return .handled
     }
 
     private func openingAppIcon(_ app: AppInfo, size: CGFloat, isDefault: Bool) -> some View {
@@ -599,7 +653,7 @@ struct RouteView: View {
                 Text(title).font(.callout)
             }.frame(maxWidth: .infinity)
         }.buttonStyle(.plain)
-            .modifier(AppKeyNavigation(focus: $focus, id: id, ids: appIDs, columns: columns))
+            .modifier(AppKeyNavigation(focus: $focus, id: id, ids: appIDs, columns: columns, loopTab: model.isSingle && model.advancedMode))
     }
 
     private var verticalOptions: some View {
@@ -616,7 +670,9 @@ struct RouteView: View {
                                 Text(app.name).font(.callout).lineLimit(1)
                             }
                         }.buttonStyle(.plain).frame(width: 158, alignment: .leading)
-                            .modifier(AppKeyNavigation(focus: $focus, id: app.id, ids: appIDs, columns: 1))
+                            .modifier(AppKeyNavigation(focus: $focus, id: app.id, ids: appIDs.filter { $0 != "tools" }, columns: 1,
+                                                       loopTab: model.isSingle,
+                                                       onReturn: appReturnAction(app, choose: { model.chooseApp(app) })))
                         VStack(alignment: .leading, spacing: 3) {
                             ForEach(sections(for: app), id: \.id) { section in
                                 HStack(alignment: .top, spacing: 6) {
@@ -633,7 +689,7 @@ struct RouteView: View {
                 }
                 if !model.tools.isEmpty { toolOptions.focusEffectDisabled(); Divider() }
                 Button("自定义", systemImage: "plus", action: chooseCustom)
-                    .modifier(AppKeyNavigation(focus: $focus, id: "custom", ids: appIDs.filter { $0 != "tools" }, columns: 1))
+                    .modifier(AppKeyNavigation(focus: $focus, id: "custom", ids: appIDs.filter { $0 != "tools" }, columns: 1, loopTab: model.isSingle))
             }.padding(3)
         }
     }
@@ -696,10 +752,20 @@ struct RouteView: View {
                 let destination = model.activeGroup.flatMap(model.destination(for:))
                 let selected = destination?.appID == app.id && destination?.option?.id == option.id
                 Button(option.title) { model.choose(option, app: app) }
-                    .buttonStyle(RouteChoiceStyle(selected: selected))
+                    .buttonStyle(RouteChoiceStyle(selected: selected,
+                                                  keyboardFocused: model.isSingle && focus == .option(app.id + ":" + option.id)))
                     .accessibilityAddTraits(selected ? [.isSelected] : [])
                     .help(option.detail.isEmpty ? option.title : option.detail)
                     .focusable().focused($focus, equals: .option(app.id + ":" + option.id))
+                    .onKeyPress(.tab, phases: .down) { event in
+                        guard model.isSingle, model.advancedMode else { return .ignored }
+                        return moveOption(option, app: app, backwards: event.modifiers.contains(.shift))
+                    }
+                    .onKeyPress(.return, phases: .down) { _ in
+                        guard model.isSingle, model.advancedMode else { return .ignored }
+                        model.choose(option, app: app)
+                        return .handled
+                    }
             }
         }
     }
@@ -855,6 +921,7 @@ struct RouteView: View {
 
 private struct RouteChoiceStyle: ButtonStyle {
     let selected: Bool
+    var keyboardFocused = false
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -863,7 +930,7 @@ private struct RouteChoiceStyle: ButtonStyle {
             .padding(.horizontal, 13)
             .padding(.vertical, 7)
             .frame(minHeight: 33)
-            .background(selected ? Color.accentColor : Color(nsColor: .controlColor),
+            .background(selected ? Color.accentColor : keyboardFocused ? Color.accentColor.opacity(0.24) : Color(nsColor: .controlColor),
                         in: RoundedRectangle(cornerRadius: 7))
             .opacity(configuration.isPressed ? 0.72 : 1)
     }
@@ -874,6 +941,7 @@ private struct AppKeyNavigation: ViewModifier {
     var id: String
     var ids: [String]
     var columns: Int
+    var loopTab = false
     var onReturn: (() -> Void)? = nil
 
     func body(content: Content) -> some View {
@@ -892,7 +960,14 @@ private struct AppKeyNavigation: ViewModifier {
                 onReturn()
                 return .handled
             }
-            .onKeyPress(.tab, phases: .down) { press in move(press.modifiers.contains(.shift) ? -1 : 1) }
+            .onKeyPress(.tab, phases: .down) { press in
+                let direction = press.modifiers.contains(.shift) ? -1 : 1
+                if loopTab, let index = ids.firstIndex(of: id) {
+                    focus.wrappedValue = .app(ids[(index + direction + ids.count) % ids.count])
+                    return .handled
+                }
+                return move(direction)
+            }
     }
 
     private func move(_ offset: Int) -> KeyPress.Result {
