@@ -28,8 +28,6 @@ final class AppStore {
     var busy = false
     var stop = false
     var restoring = false
-    var receiverStatus = ReceiverService.status()
-    var receiverBusy = false
     private var stateReadable = true
     let scanner = AppScanner()
     let descriptions = ExtensionDescriptionDB()
@@ -81,40 +79,14 @@ final class AppStore {
         guard stateReadable else { return }
         do { try StateFiles.write(state) } catch { self.error = error.localizedDescription }
     }
-    func refreshReceiverStatus() { receiverStatus = ReceiverService.status() }
-    func ensureReceiverRunning() async {
-        refreshReceiverStatus()
-        if receiverStatus != .running { await startReceiver() }
-    }
-    func startReceiver() async {
-        guard !receiverBusy else { return }
-        receiverBusy = true; receiverStatus = .starting
-        defer { receiverBusy = false }
-        receiverStatus = await ReceiverService.start()
-        status = "Receiver：\(receiverStatus.label)"
-    }
-    func stopReceiver() async {
-        guard !receiverBusy else { return }
-        receiverBusy = true; receiverStatus = .stopping
-        defer { receiverBusy = false }
-        receiverStatus = await ReceiverService.stop()
-        status = "Receiver：\(receiverStatus.label)"
-    }
-    func restartReceiver() async {
-        guard !receiverBusy else { return }
-        receiverBusy = true; receiverStatus = .stopping
-        defer { receiverBusy = false }
-        receiverStatus = await ReceiverService.restart()
-        status = "Receiver：\(receiverStatus.label)"
-    }
     func prepare(_ exts: [String], target: String) {
         restoring = false
-        plan = RoutingRules.plan(exts, target: target, current: AssociationService.current)
+        plan = RoutingRules.plan(exts, target: RoutingRules.isReceiverID(target) ? RoutingRules.managerID : target, current: AssociationService.current)
         presentPlan()
     }
     func prepareWeb() {
         restoring = false
-        plan = ["http", "https"].map { PlannedChange(id: "scheme:\($0)", extensions: [], previousAppID: AssociationService.current("scheme:\($0)"), targetAppID: RoutingRules.receiverID) }
+        plan = ["http", "https"].map { PlannedChange(id: "scheme:\($0)", extensions: [], previousAppID: AssociationService.current("scheme:\($0)"), targetAppID: RoutingRules.managerID) }
         presentPlan()
     }
     func prepareRestore(_ records: [AssociationRecord], fallback: String? = nil) {
@@ -140,24 +112,15 @@ final class AppStore {
         busy = true; stop = false; results = []
         defer { busy = false }
         let changes = plan.filter { planSelection.contains($0.id) }
-        let takeoverChanges = changes.filter { $0.targetAppID == RoutingRules.receiverID && !$0.id.hasPrefix("scheme:") }
-        if !restoring && !takeoverChanges.isEmpty {
-            do { try AssociationService.prepareBatchReceiver(for: takeoverChanges) }
-            catch let batchError { self.error = batchError.localizedDescription; busy = false; return }
-        }
         for change in changes {
             if stop { results.append(.init(id: change.id, label: change.label, status: .stopped, detail: "用户停止后续操作")); continue }
-            let targetAppID = change.targetAppID == RoutingRules.receiverID && !change.id.hasPrefix("scheme:") ? RoutingRules.batchReceiverID : change.targetAppID
-            let observedBefore = AssociationService.current(change.id)
-            let registeredByBatch = !restoring && targetAppID == RoutingRules.batchReceiverID && RoutingRules.isReceiverID(observedBefore)
-            let before = registeredByBatch ? change.previousAppID : observedBefore
+            let targetAppID = change.targetAppID
+            let before = AssociationService.current(change.id)
             guard before == change.previousAppID || (RoutingRules.isReceiverID(before) && RoutingRules.isReceiverID(change.targetAppID)) else {
                 results.append(.init(id: change.id, label: change.label, status: .failure, detail: "当前关联已改变，请重新预览")); continue
             }
             do {
-                if registeredByBatch {
-                    // Owner Receiver 的一次注册已经完成本批次全部 UTI 的接管。
-                } else if before == targetAppID || (RoutingRules.isReceiverID(before) && RoutingRules.isReceiverID(targetAppID)) {
+                if before == targetAppID {
                     if restoring { state.records.removeAll { $0.id == change.id }; try StateFiles.write(state) }
                     results.append(.init(id: change.id, label: change.label, status: .skipped, detail: "当前已是所选应用")); continue
                 }
@@ -171,13 +134,11 @@ final class AppStore {
                     }
                     try StateFiles.write(state)
                 }
-                if !registeredByBatch {
-                    try await AssociationService.write(change.id, appID: targetAppID)
-                }
-                var verified = RoutingRules.isReceiverID(targetAppID) ? RoutingRules.isReceiverID(AssociationService.current(change.id)) : AssociationService.current(change.id) == targetAppID
+                try await AssociationService.write(change.id, appID: targetAppID)
+                var verified = AssociationService.current(change.id) == targetAppID
                 for _ in 0..<4 where !verified {
                     try await Task.sleep(for: .milliseconds(150))
-                    verified = RoutingRules.isReceiverID(targetAppID) ? RoutingRules.isReceiverID(AssociationService.current(change.id)) : AssociationService.current(change.id) == targetAppID
+                    verified = AssociationService.current(change.id) == targetAppID
                 }
                 if verified && restoring { state.records.removeAll { $0.id == change.id }; try StateFiles.write(state) }
                 results.append(.init(id: change.id, label: change.label, status: verified ? .success : .pending, detail: AssociationService.name(AssociationService.current(change.id))))
@@ -212,12 +173,12 @@ final class AppStore {
             try RoutingRules.validate(config)
             var grouped: [String: PlannedChange] = [:]
             for entry in config.associations {
-                let target = entry.takeover == true ? RoutingRules.receiverID : entry.bundleID
+                let target = entry.takeover == true || RoutingRules.isReceiverID(entry.bundleID) ? RoutingRules.managerID : entry.bundleID
                 let changes: [PlannedChange]
                 if let scheme = entry.scheme {
                     guard ["http", "https"].contains(scheme) else { throw OpenlyError("不支持协议 \(scheme)") }
                     changes = [.init(id: "scheme:\(scheme)", extensions: [], previousAppID: AssociationService.current("scheme:\(scheme)"), targetAppID: target)]
-                } else { changes = RoutingRules.plan(entry.extensions, target: target, current: AssociationService.current) }
+                } else { changes = RoutingRules.plan(entry.extensions, target: RoutingRules.isReceiverID(target) ? RoutingRules.managerID : target, current: AssociationService.current) }
                 for var c in changes {
                     if let old = grouped[c.id], old.targetAppID != c.targetAppID { c.issue = "配置中同类型存在多个目标，请选择目标" }
                     grouped[c.id] = c

@@ -23,14 +23,13 @@ struct OpenlyMain {
     var closeWindowExitOverride: Bool?
     var shuttingDown = false
     var isReceiver: Bool { Bundle.main.bundleIdentifier == RoutingRules.receiverID || Bundle.main.object(forInfoDictionaryKey: "OpenlyReceiver") as? Bool == true }
-    var lightModeEnabled: Bool { OpenlyPreferences.lightweightModeEnabled }
+    private var receivedOpen = false
+    private var forwardedRequests = 0
+    private var startupWindowTask: Task<Void, Never>?
     var residentBackground: Bool { OpenlyPreferences.residentBackground }
     func applicationWillFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(isReceiver || !OpenlyPreferences.dockIconVisible ? .accessory : .regular)
         NotificationCenter.default.addObserver(self, selector: #selector(preferencesChanged), name: OpenlyPreferences.didChange, object: nil)
-        if isReceiver {
-            DistributedNotificationCenter.default.addObserver(self, selector: #selector(probeReceiverAccessibility), name: OpenlyPreferences.receiverAccessibilityProbe, object: nil)
-        }
         NSAppleEventManager.shared().setEventHandler(self, andSelector: #selector(handleURL(_:reply:)), forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL))
     }
     @objc func handleURL(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
@@ -38,34 +37,65 @@ struct OpenlyMain {
         application(NSApp, open: [url])
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if isReceiver {
+            // Older associations can still start this bundle. It only forwards open events.
+            scheduleLegacyExit()
+            return
+        }
+
         installMenus()
         configureStatusItem()
-        if isReceiver { recordReceiverAccessibility() }
-        if !isReceiver {
-            Task { _ = await ReceiverService.start() }
-            if !OpenlyPreferences.consumeManagerBackgroundRequest() { showManager() }
-            else { applyActivationPolicy(); configureStatusItem() }
+        startupWindowTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(150))
+            guard !Task.isCancelled, let self, !self.receivedOpen, self.managerWindow == nil else { return }
+            self.showManager()
         }
-        else { DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
-            guard let self, !self.lightModeEnabled, self.routeModels.isEmpty,
-                  NSRunningApplication.runningApplications(withBundleIdentifier: RoutingRules.managerID).isEmpty else { return }
-            NSApp.terminate(nil)
-        } }
-        if isReceiver { bootstrapManagerIfNeeded() }
     }
-    @objc func probeReceiverAccessibility() { if isReceiver { recordReceiverAccessibility() } }
-    func recordReceiverAccessibility() { OpenlyPreferences.recordReceiverAccessibility(WindowAccess.trusted) }
+
+    private func scheduleLegacyExit() {
+        startupWindowTask?.cancel()
+        startupWindowTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled, let self, self.forwardedRequests == 0 else { return }
+            NSApp.terminate(nil)
+        }
+    }
+
+    private func forwardLegacyOpen(_ urls: [URL]) {
+        startupWindowTask?.cancel()
+        forwardedRequests += 1
+        Task {
+            defer {
+                forwardedRequests -= 1
+                if forwardedRequests == 0 { scheduleLegacyExit() }
+            }
+            let embeddedManager = Bundle.main.bundleURL.deletingLastPathComponent()
+                .deletingLastPathComponent().deletingLastPathComponent()
+            let manager = Bundle(url: embeddedManager)?.bundleIdentifier == RoutingRules.managerID
+                ? embeddedManager : AssociationService.appURL(RoutingRules.managerID)
+            guard let manager else { return }
+            let config = NSWorkspace.OpenConfiguration()
+            config.activates = false
+            do { _ = try await NSWorkspace.shared.open(urls, withApplicationAt: manager, configuration: config) }
+            catch { NSApp.presentError(error) }
+        }
+    }
+
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !isReceiver { showManager() } else { routeWindows.keys.forEach { showChooser($0) } }
+        if !isReceiver { startupWindowTask?.cancel(); showManager() }
         return true
     }
     func application(_ application: NSApplication, open urls: [URL]) {
         let valid = urls.filter { $0.isFileURL || ["http", "https"].contains($0.scheme?.lowercased() ?? "") }
         guard !valid.isEmpty else { return }
-        if isReceiver { OpenlyPreferences.recordReceiverAccessibility(WindowAccess.trusted) }
-        if isReceiver { bootstrapManagerIfNeeded() }
+        if isReceiver { forwardLegacyOpen(valid); return }
+        receivedOpen = true
+        startupWindowTask?.cancel()
         guard OpenlyPreferences.takeoverEnabled else {
-            Task { await openOriginal(valid) }
+            Task {
+                await openOriginal(valid)
+                if !residentBackground && managerWindow == nil && routeModels.isEmpty { NSApp.terminate(nil) }
+            }
             return
         }
         let id = UUID(); let router = RouterModel(); router.enqueue(valid); routeModels[id] = router
@@ -85,7 +115,7 @@ struct OpenlyMain {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak window] in guard let window, window.isVisible, !window.isKeyWindow, !router.busy else { return }; window.level = .floating; window.orderFrontRegardless() }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak window] in if let window { PerformanceProbe.recordFocus(window) } }
     }
-    func finishRequest(_ id: UUID) { routeWindows[id]?.close(); routeWindows.removeValue(forKey: id); routeModels.removeValue(forKey: id); if isReceiver && !lightModeEnabled && routeModels.isEmpty { NSApp.terminate(nil) } }
+    func finishRequest(_ id: UUID) { routeWindows[id]?.close(); routeWindows.removeValue(forKey: id); routeModels.removeValue(forKey: id) }
     func showManager() {
         lightweightWorkItem?.cancel(); lightweightWorkItem = nil
         if managerWindow == nil {
@@ -139,7 +169,7 @@ struct OpenlyMain {
     }
     func windowWillClose(_ notification: Notification) {
         guard let window = notification.object as? NSWindow else { return }
-        if let id = routeID(for: window) { routeModels[id]?.cancelAll(); routeWindows.removeValue(forKey: id); routeModels.removeValue(forKey: id); if isReceiver && !lightModeEnabled && routeModels.isEmpty { NSApp.terminate(nil) } }
+        if let id = routeID(for: window) { routeModels[id]?.cancelAll(); routeWindows.removeValue(forKey: id); routeModels.removeValue(forKey: id) }
         if window === managerWindow {
             UserDefaults.standard.set(NSStringFromRect(window.frame), forKey: "Openly.managerFrame")
             managerWindow = nil; store = nil
@@ -264,14 +294,6 @@ struct OpenlyMain {
         closeWindowExitOverride = exit
         if remember.state == .on { OpenlyPreferences.closeWindowBehavior = exit ? "exit" : "keep" }
         return true
-    }
-    func bootstrapManagerIfNeeded() {
-        guard isReceiver, NSRunningApplication.runningApplications(withBundleIdentifier: RoutingRules.managerID).isEmpty else { return }
-        let embedded = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        guard let manager = NSWorkspace.shared.urlForApplication(withBundleIdentifier: RoutingRules.managerID) ?? (FileManager.default.fileExists(atPath: embedded.path) ? embedded : nil) else { return }
-        OpenlyPreferences.requestManagerBackground()
-        let process = Process(); process.executableURL = URL(fileURLWithPath: "/usr/bin/open"); process.arguments = ["-g", manager.path]
-        try? process.run()
     }
     @objc func refresh() { Task { await store?.refresh() } }
     @objc func exportConfig() { store?.exportConfig() }
