@@ -1,240 +1,627 @@
-import SwiftUI
-import Observation
 import AppKit
+import Observation
 import UniformTypeIdentifiers
+
+enum OpenScope { case item, group, all }
+
+struct ScriptArgumentEdit: Identifiable {
+    var id: URL
+    var command: String
+    var arguments: String
+}
+
+struct AppTargetDetails {
+    var options: [RouteOption]
+    var message: String?
+    var loading = false
+}
 
 @MainActor @Observable
 final class RouterModel {
-    var urls: [URL] = []
-    var queue: [[URL]] = []
-    var apps: [AppInfo] = []
-    var selectedAppID: String?
+    private(set) var queue = OpenQueue(grouped: OpenlyPreferences.routing.autoGroup)
+    private(set) var activeGroupID: UUID?
+    var selectedURL: URL?
+    private(set) var inspectedAppID: String?
     var search = ""
-    var step = "apps"
-    var onlyCompatible = true
-    var optionSearch = ""
-    var focusRequest = 0
-    var profile = "Default"
-    var profiles: [BrowserProfile] = []
-    private var supportedIDs = Set<String>()
-    var mode = "default"
-    var windowID: Int?
-    var browserWindowID: Int?
-    var groupID: Int?
-    var windows: [AppWindow] = []
-    var genericNewWindow = false
-    var browserSnapshots: [String: BrowserSnapshot] = [:]
-    var permissionRefreshToken = 0
-    var targetErrors: [String: String] = [:]
-    var busy = false
-    var loadingTargets = false
-    var error: String?
-    var status = ""
-    var allowUnsupported = false
+    var searchRequest = 0
+    private(set) var apps: [AppInfo] = []
+    private(set) var advancedMode = OpenlyPreferences.advancedRoutingMode
+    var layout = OpenlyPreferences.routing.layout
+    private(set) var settings = OpenlyPreferences.routing
+    private(set) var details: [String: AppTargetDetails] = [:]
+    private(set) var busy = false
+    private(set) var loadingApps = false
+    private(set) var error: String?
+    var commandEdits: [ScriptArgumentEdit] = []
+    var showCommandEditor = false
     var onDismiss: (() -> Void)?
     var onWillOpen: (() -> Void)?
-    var onFailure: (() -> Void)?
-    var bridgeIDs: [String: String] = [:]
-    var localState = LocalState()
-    private var targetTask: Task<Void, Never>?
-    private var generation = 0
-    var selectedApp: AppInfo? { apps.first { $0.id == selectedAppID } }
-    var systemDefaultApp: AppInfo? {
-        guard let url = urls.first else { return nil }
+    var onResume: (() -> Void)?
+    var onCancel: (() -> Void)?
+    var onItemsChanged: ((Int) -> Void)?
+
+    @ObservationIgnored private var detailedQueue: OpenQueue?
+    @ObservationIgnored private var groupingOverridden = false
+    @ObservationIgnored private var targetTasks: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored private var appTask: Task<Void, Never>?
+    @ObservationIgnored private var windows: [UUID: AppWindow] = [:]
+    @ObservationIgnored private var started = false
+    @ObservationIgnored private var state = LocalState()
+    @ObservationIgnored private var customApps: [String: [String: AppInfo]] = [:]
+    @ObservationIgnored private var customTools: [String: [UUID: ScriptTool]] = [:]
+    @ObservationIgnored private var pendingJobs: [OpenJob] = []
+    private var history = OpenlyPreferences.openingHistory
+
+    private struct OpenJob {
+        let type: OpenGroupType
+        let urls: [URL]
+        let destination: OpenDestination?
+    }
+
+    var groups: [PendingOpenGroup] { queue.orderedGroups }
+    var activeGroup: PendingOpenGroup? { groups.first { $0.id == activeGroupID } }
+    var items: [URL] { groups.flatMap(\.urls) }
+    var isSingle: Bool { items.count == 1 }
+    var candidates: [AppInfo] {
+        guard let group = activeGroup else { return [] }
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        return appsFor(group).filter {
+            query.isEmpty || ($0.name + " " + $0.id).localizedCaseInsensitiveContains(query)
+        }
+    }
+    var tools: [ScriptTool] {
+        guard let type = activeGroup?.type else { return [] }
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        return toolsFor(type).filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
+    }
+    var visibleApp: AppInfo? {
+        guard let group = activeGroup else { return nil }
+        let id = inspectedAppID ?? destination(for: group)?.appID
+        return id.flatMap { appInfo($0, type: group.type) }
+    }
+
+    func enqueue(_ urls: [URL]) {
+        queue.append(urls)
+        detailedQueue?.append(urls)
+        if activeGroup == nil { activate(groups.first?.id) }
+        onItemsChanged?(items.count)
+        guard !started, !items.isEmpty else { return }
+        started = true
+        refreshApps(force: false)
+    }
+
+    func reloadPreferences() { settings = OpenlyPreferences.routing }
+
+    func refreshApps(force: Bool = true) {
+        settings = OpenlyPreferences.routing
+        if let loaded = try? StateFiles.read() {
+            state = loaded
+            if apps.isEmpty { apps = loaded.apps.filter { !RoutingRules.isOpenly($0.id) } }
+        }
+        if force {
+            invalidateTargets()
+            if advancedMode, layout == .horizontal, let app = visibleApp { loadTargets(for: app) }
+        }
+        guard force || apps.isEmpty else { scheduleAutomaticOpen(); return }
+        appTask?.cancel()
+        loadingApps = true
+        appTask = Task {
+            let found = await AppScanner().scanAllApps(forceRefresh: force)
+            guard !Task.isCancelled else { return }
+            apps = found.filter { !RoutingRules.isOpenly($0.id) }
+            loadingApps = false
+            scheduleAutomaticOpen()
+        }
+    }
+
+    private func scheduleAutomaticOpen() {
+        guard !advancedMode, OpenlyPreferences.autoOpenSingleOption, isSingle,
+              let group = activeGroup, group.destination == nil else { return }
+        let available = appsFor(group)
+        guard available.count + toolsFor(group.type).count == 1 else { return }
+        Task {
+            guard isSingle, activeGroupID == group.id, !busy else { return }
+            submit(.group)
+        }
+    }
+
+    private func supports(_ app: AppInfo, type: OpenGroupType) -> Bool {
+        switch type {
+        case .web:
+            let types = Bundle(path: app.path)?.infoDictionary?["CFBundleURLTypes"] as? [[String: Any]]
+            let schemes = app.supportedSchemes ?? types?.flatMap { $0["CFBundleURLSchemes"] as? [String] ?? [] } ?? []
+            return schemes.contains("http") || schemes.contains("https")
+        case .file(let ext):
+            return app.supportedExtensions.contains(ext)
+        }
+    }
+
+    private func systemDefaultApp(for group: PendingOpenGroup) -> AppInfo? {
+        guard let url = group.urls.first else { return nil }
         let key: String?
         if url.isFileURL, let type = UTType(filenameExtension: url.pathExtension) { key = type.identifier }
-        else if let scheme = url.scheme { key = "scheme:\(scheme.lowercased())" }
+        else if !url.isFileURL, let scheme = url.scheme { key = "scheme:" + scheme.lowercased() }
         else { key = nil }
         guard let key else { return nil }
         let current = AssociationService.current(key)
-        let fallback = localState.records.first { $0.id == key && RoutingRules.isOpenly(current) }?.previousAppID
-        return apps.first { $0.id == (fallback ?? current) }
+        let actual = RoutingRules.isOpenly(current)
+            ? state.records.first(where: { $0.id == key })?.previousAppID : current
+        guard let actual, !RoutingRules.isOpenly(actual) else { return nil }
+        return appInfo(actual, type: group.type)
     }
-    var advancedMode: Bool { OpenlyPreferences.advancedRoutingMode }
-    func isOriginalDefault(_ option: RouteOption) -> Bool {
-        guard let app = selectedApp else { return false }
-        return isOriginalDefault(option, app: app)
+
+    private func appInfo(_ id: String, type: OpenGroupType) -> AppInfo? {
+        if let app = customApps[type.key]?[id] ?? apps.first(where: { $0.id == id }) { return app }
+        if settings.rememberCustom, let app = history[type.key]?["app:" + id]?.app { return app }
+        guard !RoutingRules.isOpenly(id), let url = AssociationService.appURL(id) else { return nil }
+        return makeApp(id: id, url: url)
     }
-    func isOriginalDefault(_ option: RouteOption, app: AppInfo) -> Bool {
-        guard option.mode == "default", systemDefaultApp?.id == app.id else { return false }
-        return !BrowserService.isChromium(app.id) || option.profile == BrowserService.profiles(app.id).first?.id
+
+    private func makeApp(id: String, url: URL) -> AppInfo {
+        AppInfo(id: id, name: url.deletingPathExtension().lastPathComponent, path: url.path, version: nil,
+                isSystemApp: id.hasPrefix("com.apple."), supportedExtensions: [], iconPath: nil, supportedSchemes: [])
     }
-    var chromium: Bool { selectedAppID.map(BrowserService.isChromium) == true }
-    var vscode: Bool { selectedAppID == "com.microsoft.VSCode" || selectedAppID == "com.microsoft.VSCodeInsiders" }
-    var candidates: [AppInfo] {
-        let defaultID = systemDefaultApp?.id
-        return apps.filter { app in
-            guard !onlyCompatible || supports(app) else { return false }
-            guard !search.isEmpty else { return true }
-            let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-            let haystack = ([app.name, app.id] + app.supportedExtensions.map { ".\($0)" }).joined(separator: " ")
-            return haystack.localizedCaseInsensitiveContains(query)
-        }.sorted { a,b in
-        if a.id == defaultID, b.id != defaultID { return true }
-        if b.id == defaultID, a.id != defaultID { return false }
-        let ca = supports(a), cb = supports(b)
-        if ca != cb { return ca }
-        return a.name.localizedStandardCompare(b.name) == .orderedAscending
-        }
-    }
-    func supports(_ app: AppInfo) -> Bool { supportedIDs.contains(app.id) }
-    func updateCompatibility() {
-        supportedIDs = Set(apps.filter { app in
-            let schemes = app.supportedSchemes ?? ((Bundle(path: app.path)?.infoDictionary?["CFBundleURLTypes"] as? [[String: Any]]) ?? []).flatMap { $0["CFBundleURLSchemes"] as? [String] ?? [] }
-            return urls.allSatisfy { url in url.isFileURL ? app.supportedExtensions.contains(url.pathExtension.lowercased()) : schemes.contains(url.scheme ?? "") }
-        }.map(\.id))
-    }
-    func enqueue(_ values: [URL]) {
-        let valid = values.filter { $0.isFileURL || ["http", "https"].contains($0.scheme?.lowercased() ?? "") }
-        guard !valid.isEmpty else { return }
-        if urls.isEmpty { urls = Array(NSOrderedSet(array: valid)) as? [URL] ?? valid; loadCache() }
-        else { queue.append(valid) }
-    }
-    func loadCache() {
-        do { localState = try StateFiles.read(); apps = localState.apps; bridgeIDs = localState.bridgeIDs; updateCompatibility() }
-        catch { self.error = error.localizedDescription }
-        if apps.isEmpty {
-            status = "首次使用，正在读取应用…"
-            Task {
-                let found = await AppScanner().scanAllApps()
-                apps = found.filter { $0.id != RoutingRules.managerID }
-                updateCompatibility(); status = ""
+
+    private func appsFor(_ group: PendingOpenGroup) -> [AppInfo] {
+        var values = Dictionary(apps.filter { supports($0, type: group.type) }.map { ($0.id, $0) },
+                                uniquingKeysWith: { first, _ in first })
+        if let app = systemDefaultApp(for: group) { values[app.id] = app }
+        if settings.rememberCustom {
+            for record in history[group.type.key]?.values ?? [:].values {
+                if let app = record.app, FileManager.default.fileExists(atPath: app.path) { values[app.id] = app }
             }
         }
-    }
-    func next() -> Bool {
-        resetTarget()
-        if queue.isEmpty { urls = []; return false }
-        urls = queue.removeFirst(); updateCompatibility(); return true
-    }
-    func cancelAll() { targetTask?.cancel(); queue = []; urls = [] }
-    func openUsingSystemDefault() async {
-        guard let app = systemDefaultApp, !busy, let appURL = AssociationService.appURL(app.id) else { return }
-        busy = true; error = nil; onWillOpen?()
-        defer { busy = false }
-        do {
-            let config = NSWorkspace.OpenConfiguration(); config.activates = true
-            _ = try await NSWorkspace.shared.open(urls, withApplicationAt: appURL, configuration: config)
-            status = "已按默认方式交给 \(app.name) 打开"; onDismiss?()
-        } catch let openError { self.error = openError.localizedDescription; onFailure?() }
-    }
-    func resetTarget() {
-        targetTask?.cancel(); generation += 1; selectedAppID = nil; mode = "default"; profile = "Default"
-        windows = []; browserSnapshots = [:]; targetErrors = [:]; error = nil; search = ""; optionSearch = ""; step = "apps"; onlyCompatible = true; allowUnsupported = false
-    }
-    func appChanged() {
-        targetTask?.cancel(); generation += 1; loadingTargets = false
-        mode = "default"; windowID = nil; browserWindowID = nil; groupID = nil
-        browserSnapshots = [:]; targetErrors = [:]; allowUnsupported = false
-        profiles = chromium ? (selectedAppID.map(BrowserService.profiles) ?? []) : []
-        profile = profiles.first?.id ?? "Default"
-        refreshWindows()
-    }
-    func refreshWindows() { windows = selectedAppID.map(WindowAccess.windows) ?? []; windowID = nil; genericNewWindow = !chromium && !vscode && selectedAppID.flatMap { WindowAccess.newWindowAction(appID: $0) } != nil }
-    func refreshSelectedTarget() {
-        permissionRefreshToken += 1
-        guard let id = selectedAppID else { return }
-        profiles = BrowserService.isChromium(id) ? BrowserService.profiles(id) : []
-        profile = profiles.first?.id ?? "Default"
-        refreshWindows()
-        if BrowserService.isChromium(id), bridgeIDs[id] != nil { loadBrowserTargets() }
-    }
-    func selectApp(_ id: String) {
-        selectedAppID = id; appChanged(); optionSearch = ""; step = advancedMode ? "advanced" : "options"
-        if chromium, bridgeIDs[id] != nil { loadBrowserTargets() }
-        if advancedMode { return }
-        let options = availableOptions
-        if OpenlyPreferences.autoOpenSingleOption, options.count == 1, let only = options.first {
-            Task { await choose(only) }
+        for (id, app) in customApps[group.type.key] ?? [:] { values[id] = app }
+        if let id = group.destination?.appID, let app = appInfo(id, type: group.type) { values[id] = app }
+        let dates: [String: Date] = settings.order == .installation
+            ? values.mapValues { (try? URL(fileURLWithPath: $0.path).resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast }
+            : [:]
+        return values.values.sorted { a, b in
+            let first = history[group.type.key]?["app:" + a.id]
+            let second = history[group.type.key]?["app:" + b.id]
+            switch settings.order {
+            case .recent:
+                if (first?.lastUsed ?? .distantPast) != (second?.lastUsed ?? .distantPast) {
+                    return (first?.lastUsed ?? .distantPast) > (second?.lastUsed ?? .distantPast)
+                }
+            case .frequency:
+                if (first?.count ?? 0) != (second?.count ?? 0) { return (first?.count ?? 0) > (second?.count ?? 0) }
+                if (first?.lastUsed ?? .distantPast) != (second?.lastUsed ?? .distantPast) {
+                    return (first?.lastUsed ?? .distantPast) > (second?.lastUsed ?? .distantPast)
+                }
+            case .installation:
+                if dates[a.id] != dates[b.id] { return dates[a.id, default: .distantPast] > dates[b.id, default: .distantPast] }
+            case .name: break
+            }
+            let order = a.name.localizedStandardCompare(b.name)
+            return order == .orderedSame ? a.id < b.id : order == .orderedAscending
         }
     }
-    func backToApps() {
-        targetTask?.cancel(); generation += 1; loadingTargets = false; step = "apps"; error = nil
+
+    private func toolsFor(_ type: OpenGroupType) -> [ScriptTool] {
+        var values = ScriptTool.builtIn + settings.tools
+        values += Array((customTools[type.key] ?? [:]).values)
+        if settings.rememberCustom { values += (history[type.key] ?? [:]).values.compactMap(\.script) }
+        var seen = Set<UUID>()
+        return values.filter { $0.supports(type) && seen.insert($0.id).inserted }
     }
-    func loadBrowserTargets() {
-        guard let app = selectedApp else { return }
-        guard let extID = bridgeIDs[app.id] else {
-            OpenlyLog.browser.info("browser list skipped appID=\(app.id, privacy: .public) reason=bridge_id_missing")
-            error = "请先在打开接管页连接扩展"
+
+    func destination(for group: PendingOpenGroup) -> OpenDestination? {
+        if var destination = group.destination {
+            if !advancedMode, destination.toolID == nil { destination.option = nil }
+            return destination
+        }
+        if let app = appsFor(group).first { return OpenDestination(appID: app.id) }
+        return toolsFor(group.type).first.map { OpenDestination(appID: "", toolID: $0.id) }
+    }
+
+    func destinationApp(for group: PendingOpenGroup) -> AppInfo? {
+        guard let destination = destination(for: group), destination.toolID == nil else { return nil }
+        return appInfo(destination.appID, type: group.type)
+    }
+
+    func destinationTitle(for group: PendingOpenGroup) -> String? {
+        guard let destination = destination(for: group) else { return nil }
+        if let id = destination.toolID { return toolsFor(group.type).first { $0.id == id }?.name }
+        guard let app = appInfo(destination.appID, type: group.type) else { return nil }
+        return [app.name, destination.option?.section, destination.option?.title].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    func activate(_ id: UUID?) {
+        activeGroupID = id
+        selectedURL = activeGroup?.urls.first
+        inspectedAppID = nil
+        if advancedMode, layout == .horizontal, let app = visibleApp { loadTargets(for: app) }
+    }
+
+    func select(_ url: URL) {
+        if let group = groups.first(where: { $0.urls.contains(url) }), activeGroupID != group.id { activate(group.id) }
+        selectedURL = url
+    }
+
+    func setGrouping(_ grouped: Bool) {
+        guard !busy, queue.grouped != grouped else { return }
+        let selected = selectedURL
+        if let detailedQueue { queue = detailedQueue; self.detailedQueue = nil }
+        groupingOverridden = true
+        queue.changeGrouping(grouped)
+        activate(groups.first { selected.map($0.urls.contains) == true }?.id ?? groups.first?.id)
+    }
+
+    func setAdvanced(_ value: Bool) {
+        guard !busy, advancedMode != value else { return }
+        let selection = selectedURL
+        advancedMode = value
+        if value, let detailedQueue {
+            queue = detailedQueue
+            self.detailedQueue = nil
+        } else if !value {
+            invalidateTargets()
+            if queue.grouped && !groupingOverridden {
+                detailedQueue = queue
+                queue.collapseByType()
+            }
+        }
+        activate(groups.first { selection.map($0.urls.contains) == true }?.id ?? groups.first?.id)
+    }
+
+    func move(_ url: URL, to target: UUID?) {
+        guard !busy, advancedMode, queue.grouped else { return }
+        queue.move(url, to: target)
+        if activeGroup == nil { activate(groups.first { $0.urls.contains(url) }?.id) }
+        else if let activeGroup, selectedURL.map(activeGroup.urls.contains) != true { selectedURL = activeGroup.urls.first }
+    }
+
+    func merge(_ groupID: UUID, into targetID: UUID) {
+        guard !busy, advancedMode, queue.grouped,
+              let source = groups.first(where: { $0.id == groupID }),
+              let target = groups.first(where: { $0.id == targetID }), source.type == target.type else { return }
+        queue.merge(groupID, into: targetID)
+        activate(targetID)
+    }
+
+    func remove(_ urls: [URL]) {
+        guard !busy else { return }
+        removeCompleted(Set(urls))
+        if items.isEmpty { onDismiss?() }
+    }
+
+    private func removeCompleted(_ urls: Set<URL>) {
+        guard !urls.isEmpty else { return }
+        let previous = groups.firstIndex { $0.id == activeGroupID } ?? 0
+        queue.remove(urls)
+        detailedQueue?.remove(urls)
+        onItemsChanged?(items.count)
+        if activeGroup == nil {
+            activate(groups.isEmpty ? nil : groups[min(previous, groups.count - 1)].id)
+        } else if let activeGroup, selectedURL.map(activeGroup.urls.contains) != true {
+            selectedURL = activeGroup.urls.first
+        }
+    }
+
+    func chooseApp(_ app: AppInfo) {
+        guard !busy, let group = activeGroup else { return }
+        inspectedAppID = app.id
+        if group.destination?.appID != app.id {
+            let destination = OpenDestination(appID: app.id)
+            queue.choose(destination, for: group.id)
+            if let first = group.urls.first, let original = detailedQueue?.groups.first(where: { $0.urls.contains(first) }) {
+                detailedQueue?.choose(destination, for: original.id)
+            }
+        }
+        if advancedMode { loadTargets(for: app) }
+        else if isSingle { submit(.group) }
+    }
+
+    func choose(_ option: RouteOption, app: AppInfo) {
+        guard !busy, advancedMode, let group = activeGroup else { return }
+        inspectedAppID = app.id
+        queue.choose(OpenDestination(appID: app.id, option: option), for: group.id)
+        if isSingle { submit(.group) }
+    }
+
+    func chooseTool(_ tool: ScriptTool, openSingle: Bool = true) {
+        guard !busy, let group = activeGroup else { return }
+        inspectedAppID = nil
+        let destination = OpenDestination(appID: "", toolID: tool.id)
+        queue.choose(destination, for: group.id)
+        if let first = group.urls.first, let original = detailedQueue?.groups.first(where: { $0.urls.contains(first) }) {
+            detailedQueue?.choose(destination, for: original.id)
+        }
+        if isSingle && openSingle { submit(.group) }
+    }
+
+    func addCustom(_ url: URL) {
+        guard let group = activeGroup else { return }
+        if url.pathExtension.lowercased() == "app", let bundle = Bundle(url: url),
+           let id = bundle.bundleIdentifier, !RoutingRules.isOpenly(id), bundle.executableURL != nil {
+            let app = makeApp(id: id, url: url)
+            customApps[group.type.key, default: [:]][id] = app
+            chooseApp(app)
             return
         }
-        targetTask?.cancel(); generation += 1; let version = generation; let profiles = profiles
-        OpenlyLog.browser.info("browser list start appID=\(app.id, privacy: .public) profiles=\(profiles.count, privacy: .public)")
-        loadingTargets = true; error = nil; targetErrors = [:]
-        targetTask = Task {
-            for p in profiles {
-                guard generation == version, !Task.isCancelled else { return }
-                do {
-                    let data = try await BrowserBridge.request(app: app, profile: p.id, extensionID: extID, payload: ["action": "list"])
-                    let value = try JSONDecoder().decode(BrowserSnapshot.self, from: data)
-                    guard generation == version else { return }
-                    browserSnapshots[p.id] = value
-                    OpenlyLog.browser.info("browser list result appID=\(app.id, privacy: .public) profile=\(p.id, privacy: .public) windows=\(value.windows.count, privacy: .public) groups=\(value.groups.count, privacy: .public) windowTitles=\(value.windows.map(\.title).joined(separator: " | "), privacy: .public)")
-                } catch {
-                    guard generation == version else { return }
-                    targetErrors[p.name] = error.localizedDescription
-                    OpenlyLog.browser.error("browser list failed appID=\(app.id, privacy: .public) profile=\(p.id, privacy: .public) error=\(error.localizedDescription, privacy: .public)")
+        guard FileManager.default.isExecutableFile(atPath: url.path),
+              (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else {
+            error = "请选择 App 或可执行脚本"
+            return
+        }
+        let ext: String
+        switch group.type {
+        case .web: ext = "web"
+        case .file(let suffix): ext = suffix.isEmpty ? "*" : suffix
+        }
+        let existing = toolsFor(group.type).first { $0.path == url.path }
+        let tool = existing ?? ScriptTool(name: url.lastPathComponent, path: url.path, extensions: ext, arguments: "{item}")
+        customTools[group.type.key, default: [:]][tool.id] = tool
+        chooseTool(tool, openSingle: !advancedMode)
+    }
+
+    func options(for app: AppInfo) -> [RouteOption] {
+        details[app.id]?.options ?? (BrowserService.isChromium(app.id)
+            ? [RouteOption(id: "temporary", section: "临时会话", title: "默认", mode: "temporary")]
+            : [.standard])
+    }
+
+    func loadTargets(for app: AppInfo) {
+        guard advancedMode, details[app.id] == nil, targetTasks[app.id] == nil else { return }
+        let preliminary = options(for: app)
+        details[app.id] = AppTargetDetails(options: preliminary, loading: true)
+        let id = app.id
+        targetTasks[id] = Task {
+            defer { if !Task.isCancelled { targetTasks[id] = nil } }
+            if BrowserService.isChromium(id) {
+                let result = await Task.detached { BrowserService.profileReadResult(id) }.value
+                guard !Task.isCancelled, advancedMode else { return }
+                var snapshots: [String: BrowserSnapshot] = [:]
+                var message = result.state == .denied ? "允许 Openly 访问浏览器资料后可读取其他身份。" : nil
+                let running = !NSRunningApplication.runningApplications(withBundleIdentifier: id).isEmpty
+                details[id] = AppTargetDetails(options: browserOptions(result.profiles, snapshots: [:]), message: message, loading: running && state.bridgeIDs[id] != nil)
+                if running, let bridgeID = state.bridgeIDs[id] {
+                    for profile in result.profiles {
+                        do {
+                            let data = try await BrowserBridge.request(app: app, profile: profile.id,
+                                extensionID: bridgeID, payload: ["action": "list"])
+                            guard !Task.isCancelled, advancedMode else { return }
+                            snapshots[profile.id] = try JSONDecoder().decode(BrowserSnapshot.self, from: data)
+                        } catch {
+                            guard !Task.isCancelled, advancedMode else { return }
+                            message = "部分浏览器窗口未能读取。可刷新或使用默认方式打开。"
+                        }
+                        details[id] = AppTargetDetails(options: browserOptions(result.profiles, snapshots: snapshots), message: message, loading: true)
+                    }
+                } else if running, message == nil {
+                    message = "连接浏览器扩展后可选择已打开的窗口。"
                 }
-                if !busy { onFailure?() }
+                details[id] = AppTargetDetails(options: browserOptions(result.profiles, snapshots: snapshots), message: message)
+            } else {
+                await Task.yield()
+                guard !Task.isCancelled, advancedMode else { return }
+                var options: [RouteOption] = [.standard]
+                let trusted = WindowAccess.trusted
+                if isVSCode(id) || (trusted && WindowAccess.newWindowAction(appID: id) != nil) {
+                    options.append(.init(id: "new", section: "打开方式", title: "新窗口", mode: "new"))
+                }
+                if trusted {
+                    for window in WindowAccess.windows(appID: id) {
+                        let token = UUID()
+                        windows[token] = window
+                        options.append(.init(id: token.uuidString, section: "打开方式",
+                                             title: "窗口·" + window.title, mode: "window", windowToken: token))
+                    }
+                }
+                let needsPermission = !trusted && !NSRunningApplication.runningApplications(withBundleIdentifier: id).isEmpty
+                details[id] = AppTargetDetails(options: options, message: needsPermission ? "授权辅助功能后可选择已有窗口。" : nil)
             }
-            if generation == version { loadingTargets = false }
         }
     }
-    var canOpen: Bool {
-        guard let app = selectedApp, !busy, supports(app) || allowUnsupported else { return false }
-        if mode == "window" { return windowID != nil }
-        if mode == "browserWindow" { return browserWindowID != nil }
-        return true
+
+    func browserOptions(_ profiles: [BrowserProfile], snapshots: [String: BrowserSnapshot]) -> [RouteOption] {
+        var options: [RouteOption] = []
+        for profile in profiles {
+            for (mode, title) in [("default", "默认"), ("new", "新窗口"), ("incognito", "无痕窗口")] {
+                options.append(.init(id: profile.id + ":" + mode, section: profile.name, title: title,
+                                     detail: profile.account ?? "", mode: mode, profile: profile.id))
+            }
+            if let snapshot = snapshots[profile.id] {
+                for window in snapshot.windows where !window.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    options.append(.init(id: profile.id + ":w:" + String(window.id), section: profile.name,
+                                         title: "窗口·" + window.title, mode: "browserWindow", profile: profile.id, browserWindowID: window.id))
+                    for group in snapshot.groups where group.windowId == window.id && !group.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        options.append(.init(id: profile.id + ":g:" + String(group.id), section: profile.name,
+                            title: "标签组·" + group.title, detail: window.title, mode: "browserWindow",
+                            profile: profile.id, browserWindowID: window.id, groupID: group.id))
+                    }
+                }
+            }
+        }
+        options.append(.init(id: "temporary", section: "临时会话", title: "默认", mode: "temporary"))
+        return options
     }
-    func openSelected() async {
-        guard let app = selectedApp, canOpen else { return }
-        targetTask?.cancel(); generation += 1; loadingTargets = false
-        busy = true; error = nil
-        defer { busy = false }
-        let items = urls
-        do {
-            guard FileManager.default.fileExists(atPath: app.path) else { throw OpenlyError("应用已移动或删除，请重新选择") }
+
+    private func invalidateTargets() {
+        for task in targetTasks.values { task.cancel() }
+        targetTasks = [:]
+        details = [:]
+    }
+
+    private func isVSCode(_ id: String) -> Bool {
+        ["com.microsoft.VSCode", "com.microsoft.VSCodeInsiders"].contains(id)
+    }
+
+    private func jobs(for scope: OpenScope) -> [OpenJob] {
+        switch scope {
+        case .item:
+            guard let group = activeGroup, let selectedURL else { return [] }
+            return [OpenJob(type: group.type, urls: [selectedURL], destination: destination(for: group))]
+        case .group:
+            guard let group = activeGroup else { return [] }
+            return [OpenJob(type: group.type, urls: group.urls, destination: destination(for: group))]
+        case .all:
+            return groups.map { OpenJob(type: $0.type, urls: $0.urls, destination: destination(for: $0)) }
+        }
+    }
+
+    func canSubmit(_ scope: OpenScope) -> Bool {
+        !busy && jobs(for: scope).contains { $0.destination != nil }
+    }
+
+    func submit(_ scope: OpenScope) {
+        guard !busy, !showCommandEditor else { return }
+        let jobs = jobs(for: scope)
+        guard !jobs.isEmpty else { return }
+        if settings.editArguments {
+            let edits = jobs.flatMap { job -> [ScriptArgumentEdit] in
+                guard let id = job.destination?.toolID,
+                      let tool = toolsFor(job.type).first(where: { $0.id == id }) else { return [] }
+                return job.urls.map { ScriptArgumentEdit(id: $0, command: tool.path, arguments: tool.arguments) }
+            }
+            if !edits.isEmpty {
+                commandEdits = edits
+                pendingJobs = jobs
+                showCommandEditor = true
+                return
+            }
+        }
+        begin(jobs, overrides: [:])
+    }
+
+    func finishEditingCommands(open: Bool) {
+        let edits = Dictionary(commandEdits.map { ($0.id, $0.arguments) }, uniquingKeysWith: { first, _ in first })
+        let jobs = pendingJobs
+        commandEdits = []
+        pendingJobs = []
+        showCommandEditor = false
+        if open { begin(jobs, overrides: edits) }
+    }
+
+    private func begin(_ jobs: [OpenJob], overrides: [URL: String]) {
+        guard !busy else { return }
+        busy = true
+        error = nil
+        Task {
             onWillOpen?()
-            if chromium && items.contains(where: { ["http", "https"].contains($0.scheme?.lowercased() ?? "") }) {
-                OpenlyPreferences.lastBrowserAppID = app.id
-            }
-            if mode == "browserWindow" {
-                guard let windowID = browserWindowID, let extensionID = bridgeIDs[app.id] else { throw OpenlyError("请重新读取浏览器窗口") }
-                var payload: [String: Any] = ["action": "open", "windowId": windowID, "urls": items.map(\.absoluteString)]
-                if let groupID { payload["groupId"] = groupID }
-                _ = try await BrowserBridge.request(app: app, profile: profile, extensionID: extensionID, payload: payload)
-            } else if chromium && mode != "window" {
-                try BrowserService.launch(app: app, profile: profile, mode: mode, urls: items)
-            } else {
-                if mode == "new" && !vscode { try await WindowAccess.createWindow(appID: app.id) }
-                if mode == "window" {
-                    guard let window = windows.first(where: { $0.id == windowID }) else { throw OpenlyError("请重新选择窗口") }
-                    try await WindowAccess.focus(window)
+            var completed = Set<URL>()
+            var failures: [String] = []
+            var recorded = Set<String>()
+            for job in jobs {
+                let result = await perform(job, overrides: overrides)
+                completed.formUnion(result.opened)
+                failures += result.errors
+                if !result.opened.isEmpty, let destination = job.destination {
+                    recordOpening(destination, type: job.type, seen: &recorded)
                 }
-                if vscode {
-                    let code = URL(fileURLWithPath: app.path).appendingPathComponent("Contents/Resources/app/bin/code")
-                    let arguments = [mode == "new" ? "--new-window" : "--reuse-window", "--"] + items.map { $0.isFileURL ? $0.path : $0.absoluteString }
-                    try await ProcessRunner.run(code, arguments: arguments)
+            }
+            if !recorded.isEmpty { OpenlyPreferences.openingHistory = history }
+            removeCompleted(completed)
+            busy = false
+            if !failures.isEmpty { error = failures.joined(separator: "\n") }
+            if items.isEmpty { onDismiss?() } else { onResume?() }
+        }
+    }
+
+    private func perform(_ job: OpenJob, overrides: [URL: String]) async -> (opened: [URL], errors: [String]) {
+        guard let destination = job.destination else { return ([], [job.type.title + "：请先选择打开方式"]) }
+        if let id = destination.toolID {
+            guard let tool = toolsFor(job.type).first(where: { $0.id == id }) else { return ([], ["脚本工具已经移除"]) }
+            var invocations: [(String, [URL])] = []
+            for url in job.urls {
+                let template = overrides[url] ?? tool.arguments
+                if (try? ScriptTool.tokens(template).contains("{item}")) == false,
+                   let index = invocations.firstIndex(where: { $0.0 == template }) {
+                    invocations[index].1.append(url)
                 } else {
-                    let config = NSWorkspace.OpenConfiguration(); config.activates = true
-                    _ = try await NSWorkspace.shared.open(items, withApplicationAt: URL(fileURLWithPath: app.path), configuration: config)
+                    invocations.append((template, [url]))
                 }
             }
-            status = "已交给 \(app.name) 打开"; busy = false; onDismiss?()
-        } catch { self.error = error.localizedDescription; onFailure?() }
+            var opened: [URL] = []
+            var errors: [String] = []
+            for (template, urls) in invocations {
+                do {
+                    let arguments = try ScriptTool.invocation(template, urls: urls)
+                    try await ProcessRunner.run(tool.executable, arguments: arguments)
+                    opened += urls
+                } catch {
+                    errors.append(urls.map(\.lastPathComponent).joined(separator: "、") + "：" + error.localizedDescription)
+                }
+            }
+            return (opened, errors)
+        }
+        guard let app = appInfo(destination.appID, type: job.type) else { return ([], ["目标 App 已移除"]) }
+        do {
+            try await open(app, option: destination.option ?? .standard, urls: job.urls)
+            if BrowserService.isChromium(app.id) && job.type == .web { OpenlyPreferences.lastBrowserAppID = app.id }
+            return (job.urls, [])
+        } catch { return ([], [app.name + "：" + error.localizedDescription]) }
+    }
+
+    private func open(_ app: AppInfo, option: RouteOption, urls: [URL]) async throws {
+        guard FileManager.default.fileExists(atPath: app.path) else { throw OpenlyError("应用已移动或删除，请重新选择") }
+        if option.mode == "browserWindow" {
+            guard let id = option.browserWindowID, let extensionID = state.bridgeIDs[app.id] else {
+                throw OpenlyError("请刷新浏览器窗口")
+            }
+            var payload: [String: Any] = ["action": "open", "windowId": id, "urls": urls.map(\.absoluteString)]
+            if let groupID = option.groupID { payload["groupId"] = groupID }
+            _ = try await BrowserBridge.request(app: app, profile: option.profile, extensionID: extensionID, payload: payload)
+            return
+        }
+        if BrowserService.isChromium(app.id) && option.mode != "workspace" {
+            try BrowserService.launch(app: app, profile: option.profile, mode: option.mode, urls: urls)
+            return
+        }
+        if option.mode == "window" {
+            guard let token = option.windowToken, let window = windows[token] else { throw OpenlyError("请重新选择窗口") }
+            try await WindowAccess.focus(window)
+        }
+        if isVSCode(app.id), option.mode != "workspace" {
+            let command = URL(fileURLWithPath: app.path).appendingPathComponent("Contents/Resources/app/bin/code")
+            try await ProcessRunner.run(command, arguments: [option.mode == "new" ? "--new-window" : "--reuse-window", "--"]
+                + urls.map { $0.isFileURL ? $0.path : $0.absoluteString })
+            return
+        }
+        if option.mode == "new" { try await WindowAccess.createWindow(appID: app.id) }
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = true
+        _ = try await NSWorkspace.shared.open(urls, withApplicationAt: URL(fileURLWithPath: app.path), configuration: config)
+    }
+
+    private func recordOpening(_ destination: OpenDestination, type: OpenGroupType, seen: inout Set<String>) {
+        let key = destination.toolID.map { "tool:" + $0.uuidString } ?? "app:" + destination.appID
+        guard seen.insert(type.key + "|" + key).inserted else { return }
+        let app = customApps[type.key]?[destination.appID]
+        let script = destination.toolID.flatMap { customTools[type.key]?[$0] }
+        if !settings.rememberCustom && (app != nil || script != nil) { return }
+        var record = history[type.key]?[key] ?? OpeningRecord()
+        record.count += 1
+        record.lastUsed = Date()
+        if settings.rememberCustom {
+            record.app = app ?? record.app
+            record.script = script ?? record.script
+        }
+        history[type.key, default: [:]][key] = record
+    }
+
+    func cancelAll() {
+        appTask?.cancel()
+        invalidateTargets()
+        queue.remove(Set(items))
     }
 }
 
 enum ProcessRunner {
     static func run(_ executable: URL, arguments: [String]) async throws {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            let process = Process(); process.executableURL = executable; process.arguments = arguments
-            process.standardOutput = FileHandle.nullDevice; process.standardError = FileHandle.nullDevice
-            process.terminationHandler = { p in
-                if p.terminationStatus == 0 { continuation.resume() }
-                else { continuation.resume(throwing: OpenlyError("打开命令失败，退出码 \(p.terminationStatus)")) }
+            let process = Process()
+            process.executableURL = executable
+            process.arguments = arguments
+            process.standardOutput = FileHandle.nullDevice
+            process.standardError = FileHandle.nullDevice
+            process.terminationHandler = { process in
+                if process.terminationStatus == 0 { continuation.resume() }
+                else { continuation.resume(throwing: OpenlyError("打开命令失败，退出码 \(process.terminationStatus)")) }
             }
-            do { try process.run() } catch { continuation.resume(throwing: error) }
+            do { try process.run() }
+            catch { continuation.resume(throwing: error) }
         }
     }
 }

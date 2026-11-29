@@ -1,418 +1,630 @@
-import SwiftUI
 import AppKit
+import SwiftUI
 
-enum RouteFocusTarget: Hashable { case search, defaultOpen, app(String), option(String) }
+private enum RouteFocus: Hashable {
+    case search, app(String), item(URL), group(UUID), option(String), itemAction(URL, String)
+}
+
+private enum DropSlot: Hashable {
+    case group(UUID), newGroup
+}
+
+private struct DropFrames: PreferenceKey {
+    static let defaultValue: [DropSlot: CGRect] = [:]
+    static func reduce(value: inout [DropSlot: CGRect], nextValue: () -> [DropSlot: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, latest in latest })
+    }
+}
+
+private enum RouteDrag {
+    case item(URL), group(UUID)
+}
+
+private struct MovingItem: Identifiable {
+    let id: URL
+}
 
 struct RouteView: View {
     @Bindable var model: RouterModel
-    @NativeFocus private var focusedTarget: RouteFocusTarget?
-    @Namespace private var routeFocusScope
-    private let appColumns = Array(repeating: GridItem(.flexible(minimum: 106, maximum: 160), spacing: 8), count: 5)
-    private let optionColumns = [GridItem(.adaptive(minimum: 220, maximum: 340), spacing: 10)]
+    @NativeFocus private var focus: RouteFocus?
+    @Namespace private var focusScope
+    @NativeState private var showSearch = false
+    @NativeState private var showTools = false
+    @NativeState private var profileID: String?
+    @NativeState private var width: CGFloat = 560
+    @NativeState private var moving: MovingItem?
+    @NativeState private var drag: RouteDrag?
+    @NativeState private var dragLocation: CGPoint?
+    @NativeState private var dropFrames: [DropSlot: CGRect] = [:]
+    @NativeState private var hoveredItem: URL?
+    @NativeState private var panelSize = CGSize.zero
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            Divider()
-            if model.advancedMode { advancedLayout }
-            else if model.step == "apps" { appGrid } else { optionGrid }
-            Divider()
-            footer
-        }
-        .frame(minWidth: model.advancedMode ? 1040 : 680, idealWidth: model.advancedMode ? 1080 : 760, minHeight: 520, idealHeight: 520)
-        .focusScope(routeFocusScope)
-        .onAppear { focusInitial(); PerformanceProbe.visible() }
-        .onChange(of: model.focusRequest) { focusInitial() }
-        .onChange(of: model.step) { focusInitial() }
-        .onExitCommand { if model.step == "apps" { model.onDismiss?() } else { model.backToApps() } }
-        .background {
-            Button("") { focusedTarget = .search }
-                .keyboardShortcut("f", modifiers: [.command])
-                .hidden()
-        }
-    }
-
-    var header: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
-                if model.step == "options" {
-                    Button { model.backToApps() } label: { Label("返回应用", systemImage: "chevron.left") }
-                        .buttonStyle(.plain).disabled(model.busy)
-                }
-                Text(model.urls.count == 1 ? (model.urls[0].isFileURL ? model.urls[0].lastPathComponent : model.urls[0].host ?? model.urls[0].absoluteString) : "\(model.urls.count) 个项目")
-                    .font(.title3).lineLimit(1)
-                Spacer()
-                if model.step == "apps", (!model.advancedMode || model.selectedApp == nil), let app = model.systemDefaultApp {
-                    defaultAppButton(app)
-                } else if (model.step == "options" || model.step == "advanced"), let app = model.selectedApp {
-                    selectedAppSummary(app)
-                }
-            }
-            HStack(alignment: .top, spacing: 6) {
-                if model.urls.contains(where: \.isFileURL) {
-                    Button { locateFiles() } label: {
-                        Image(systemName: "location")
-                            .frame(width: 24, height: 24)
+        ZStack(alignment: .topLeading) {
+            VStack(spacing: 8) {
+                header
+                if showSearch { searchField }
+                if !model.isSingle, model.queue.grouped { groupBar }
+                if model.isSingle { openingPane }
+                else {
+                    HStack(alignment: .top, spacing: 0) {
+                        itemList.frame(minWidth: 180, idealWidth: 240, maxWidth: 310)
+                        Divider()
+                        openingPane
                     }
-                    .buttonStyle(.plain)
-                    .help("在 Finder 中定位文件")
-                    .accessibilityLabel("在 Finder 中定位文件")
+                    .background(.background.opacity(0.3), in: RoundedRectangle(cornerRadius: 13))
                 }
-                Text(model.urls.map(displayAddress).joined(separator: "\n"))
-                    .font(.caption).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
-                    .accessibilityLabel("完整地址")
+                if let error = model.error {
+                    Text(error).font(.callout).foregroundStyle(.red)
+                        .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
+                }
+                if !model.isSingle { footer }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 30)
+            .padding(.bottom, 13)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+
+            if case .group = drag, let location = dragLocation {
+                Text("分组合并").font(.callout.weight(.semibold))
+                    .padding(.horizontal, 10).padding(.vertical, 5)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 7))
+                    .offset(x: location.x + 12, y: location.y + 12)
+                    .allowsHitTesting(false).accessibilityHidden(true)
             }
         }
-        .padding(.horizontal, 20).padding(.vertical, 16)
+        .background(.regularMaterial)
+        .background(GeometryReader { geometry in
+            Color.clear.onAppear { panelSize = geometry.size }
+                .onChange(of: geometry.size) { _, value in panelSize = value }
+        })
+        .coordinateSpace(name: "OpenlyRoutes")
+        .focusScope(focusScope)
+        .onPreferenceChange(DropFrames.self) { dropFrames = $0 }
+        .onAppear { focusInitial(); PerformanceProbe.visible() }
+        .onChange(of: model.activeGroupID) {
+            showTools = model.activeGroup.flatMap(model.destination(for:))?.toolID != nil
+            profileID = nil
+        }
+        .onChange(of: model.searchRequest) { startSearch() }
+        .onChange(of: model.layout) { profileID = nil }
+        .onChange(of: model.loadingApps) {
+            if !model.loadingApps, focus == nil { focusInitial() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: OpenlyPreferences.didChange)) { _ in
+            model.reloadPreferences()
+        }
+        .onExitCommand {
+            if drag != nil { drag = nil; dragLocation = nil }
+            else if showSearch { showSearch = false; model.search = ""; focusInitial() }
+            else { model.onCancel?() }
+        }
+        .sheet(item: $moving) { moveSheet($0.id) }
+        .sheet(isPresented: $model.showCommandEditor) { commandEditor }
     }
 
-    func locateFiles() {
-        let files = model.urls.filter(\.isFileURL)
-        guard !files.isEmpty else { return }
-        NSWorkspace.shared.activateFileViewerSelecting(files)
-    }
-    func focusInitial() {
-        DispatchQueue.main.async {
-            if model.advancedMode {
-                if let option = firstAdvancedOption, let app = model.candidates.first(where: { model.options(for: $0).contains(where: { $0.id == option.id }) }) {
-                    focusedTarget = .option("\(app.id):\(option.id)")
-                } else { focusedTarget = .search }
-            } else if model.step == "apps", model.systemDefaultApp != nil {
-                focusedTarget = .defaultOpen
-            } else if model.step == "apps", let app = model.candidates.first {
-                focusedTarget = .app(app.id)
-            } else if model.step == "options", let option = model.availableOptions.first {
-                focusedTarget = .option(option.id)
-            } else { focusedTarget = .search }
-        }
-    }
-    var firstAdvancedOption: RouteOption? {
-        for app in model.candidates { if let option = model.options(for: app).first(where: { model.isOriginalDefault($0, app: app) }) { return option } }
-        return model.candidates.first.flatMap { model.options(for: $0).first }
-    }
-    var optionFocusKeys: [String] {
-        if model.advancedMode {
-            return model.candidates.flatMap { app in model.options(for: app).map { "\(app.id):\($0.id)" } }
-        }
-        return model.availableOptions.map(\.id)
-    }
-    var navigationKeys: [String] {
-        if model.step == "apps" && !model.advancedMode { return model.candidates.map { "app:\($0.id)" } }
-        return optionFocusKeys
-    }
-    func setFocus(_ key: String, using focus: NativeFocus<RouteFocusTarget?>.Binding) {
-        if key.hasPrefix("app:") { focus.wrappedValue = .app(String(key.dropFirst(4))) }
-        else { focus.wrappedValue = .option(key) }
-    }
-    func currentFocusKey(_ focus: NativeFocus<RouteFocusTarget?>.Binding) -> String? {
-        guard let target = focus.wrappedValue else { return nil }
-        switch target {
-        case .app(let id): return "app:\(id)"
-        case .option(let id): return id
-        default: return nil
-        }
-    }
-    func moveFocus(_ direction: MoveCommandDirection) {
-        let keys = navigationKeys
-        guard !keys.isEmpty else { return }
-        guard let current = currentFocusKey($focusedTarget), let index = keys.firstIndex(of: current) else {
-            setFocus(keys[0], using: $focusedTarget)
-            return
-        }
-        let next: Int
-        switch direction {
-        case .left, .up: next = max(0, index - 1)
-        case .right, .down: next = min(keys.count - 1, index + 1)
-        @unknown default: return
-        }
-        setFocus(keys[next], using: $focusedTarget)
-    }
-    func moveTab(reverse: Bool) -> KeyPress.Result {
-        let keys = navigationKeys
-        guard !keys.isEmpty else { return .ignored }
-        guard let current = currentFocusKey($focusedTarget), let index = keys.firstIndex(of: current) else {
-            setFocus(reverse ? keys.last! : keys.first!, using: $focusedTarget)
-            return .handled
-        }
-        let next = reverse ? (index == 0 ? keys.count - 1 : index - 1) : (index + 1) % keys.count
-        setFocus(keys[next], using: $focusedTarget)
-        return .handled
-    }
-    func displayAddress(_ url: URL) -> String {
-        url.isFileURL ? url.path : url.absoluteString
-    }
-
-    func selectedAppSummary(_ app: AppInfo) -> some View {
+    private var header: some View {
         HStack(spacing: 8) {
-            AppIcon(path: app.path, size: 28)
-            VStack(alignment: .leading, spacing: 1) {
-                Text("已选择").font(.caption2).foregroundStyle(.secondary)
-                Text(app.name).font(.callout).lineLimit(1)
+            if model.isSingle, let item = model.items.first {
+                if item.isFileURL {
+                    locateButton(item)
+                    Text(item.deletingLastPathComponent().path + "/")
+                        .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                        .help(item.path)
+                    Text(item.lastPathComponent).fontWeight(.semibold)
+                        .lineLimit(1).layoutPriority(1).help(item.path)
+                } else {
+                    Text(item.absoluteString).lineLimit(1).truncationMode(.middle).help(item.absoluteString)
+                }
+            } else {
+                Text("\(model.items.count) 个项目").font(.headline)
             }
+            Spacer(minLength: 4)
+            if model.loadingApps || model.busy { ProgressView().controlSize(.small) }
+            Button("搜索", systemImage: "magnifyingglass", action: startSearch)
+                .labelStyle(.iconOnly).buttonStyle(.borderless).help("搜索 ⌘F")
+            Button("刷新", systemImage: "arrow.clockwise") { model.refreshApps() }
+                .labelStyle(.iconOnly).buttonStyle(.borderless).disabled(model.busy)
+            Picker("打开模式", selection: Binding(get: { model.advancedMode }, set: model.setAdvanced)) {
+                Text("极简").tag(false)
+                Text("高级").tag(true)
+            }
+            .labelsHidden().pickerStyle(.segmented).frame(width: 106).disabled(model.busy)
         }
-        .frame(minWidth: 150, alignment: .leading)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("已选择应用 \(app.name)")
+        .frame(maxWidth: .infinity)
     }
 
-    func defaultAppButton(_ app: AppInfo) -> some View {
-        Button { Task { await model.openUsingSystemDefault() } } label: {
-            HStack(spacing: 8) {
-                AppIcon(path: app.path, size: 30)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("默认打开").font(.callout.weight(.semibold))
-                    Text(app.name).font(.caption)
+    private var searchField: some View {
+        TextField("搜索应用或脚本工具", text: $model.search)
+            .focused($focus, equals: .search)
+            .onMoveCommand { direction in if direction == .down { focusInitial() } }
+    }
+
+    private func startSearch() {
+        showSearch = true
+        DispatchQueue.main.async { focus = .search }
+    }
+
+    private func focusInitial() {
+        DispatchQueue.main.async {
+            if let first = model.candidates.first { focus = .app(first.id) }
+            else if !model.tools.isEmpty { focus = .app("tools") }
+        }
+    }
+
+    private var groupBar: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 6) {
+                ForEach(model.groups) { group in
+                    groupTab(group)
+                    if showNewGroup(after: group) {
+                        Text(group.type.title + " 新分组")
+                            .font(.callout).padding(.horizontal, 9).padding(.vertical, 5)
+                            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(.tint, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+                            .background(dropFrame(.newGroup))
+                    }
                 }
+            }.padding(3)
+        }
+        .scrollIndicators(.hidden)
+    }
+
+    private func groupTab(_ group: PendingOpenGroup) -> some View {
+        Button {
+            model.activate(group.id)
+        } label: {
+            HStack(spacing: 5) {
+                Text(group.title)
+                destinationIcon(group, size: 17)
             }
-            .frame(minWidth: 150, alignment: .leading)
+            .padding(.horizontal, 7).padding(.vertical, 5)
+            .background(model.activeGroupID == group.id ? Color.accentColor.opacity(0.18) : Color.secondary.opacity(0.10),
+                        in: RoundedRectangle(cornerRadius: 7))
         }
         .buttonStyle(.plain)
-        .frame(minHeight: 44)
-        .contentShape(Rectangle())
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(focusedTarget == .defaultOpen ? Color.accentColor : .clear, lineWidth: 2))
-        .disabled(model.busy)
-        .help("使用系统默认应用 \(app.name) 打开")
-        .accessibilityLabel("默认打开，使用 \(app.name)")
-        .focused($focusedTarget, equals: .defaultOpen)
-        .onMoveCommand { moveFocus($0) }
-        .onKeyPress(.tab, phases: .down) { moveTab(reverse: $0.modifiers.contains(.shift)) }
-        .onKeyPress(.return, phases: .down) { _ in Task { await model.openUsingSystemDefault() }; return .handled }
+        .help(model.destinationTitle(for: group) ?? group.title)
+        .background(dropFrame(.group(group.id)))
+        .opacity(isCompatible(group) ? 1 : 0.35)
+        .disabled(!isCompatible(group))
+        .focusable().focused($focus, equals: .group(group.id))
+        .onKeyPress(keys: [.delete, .deleteForward]) { _ in model.remove(group.urls); return .handled }
+        .simultaneousGesture(dragGesture(.group(group.id)))
     }
 
-    var appGrid: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 16) {
-                TextField("搜索应用", text: $model.search)
-                    .textFieldStyle(.roundedBorder).focused($focusedTarget, equals: .search)
-                    .onMoveCommand { moveFocus($0) }
-                    .onKeyPress(.tab, phases: .down) { moveTab(reverse: $0.modifiers.contains(.shift)) }
-                    .accessibilityLabel("搜索应用名称、Bundle ID 或扩展名")
-                Picker("筛选应用", selection: $model.onlyCompatible) {
-                    Text("推荐").tag(true); Text("全部").tag(false)
-                }
-                .pickerStyle(.segmented).frame(width: 150)
-            }
-            .padding(.horizontal, 20).padding(.vertical, 14)
-            ScrollView([.horizontal, .vertical]) {
-                LazyVGrid(columns: appColumns, alignment: .center, spacing: 4) {
-                    ForEach(model.candidates, id: \.id) { app in
-                        let isDefault = model.systemDefaultApp?.id == app.id
-                        Button { model.selectApp(app.id) } label: {
-                            VStack(spacing: 4) {
-                                AppIcon(path: app.path, size: 44)
-                                Text(app.name).font(.callout).multilineTextAlignment(.center).lineLimit(2).frame(height: 34)
-                                if isDefault { Text("原默认").font(.caption2).foregroundStyle(.tint) }
-                            }
-                            .frame(maxWidth: .infinity, minHeight: 72).padding(.vertical, 2)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(RoutingAppTileButtonStyle())
-                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(focusedTarget == .app(app.id) ? Color.accentColor : .clear, lineWidth: 2))
-                        .focused($focusedTarget, equals: .app(app.id))
-                        .onMoveCommand { moveFocus($0) }
-                        .onKeyPress(.tab, phases: .down) { moveTab(reverse: $0.modifiers.contains(.shift)) }
-                        .onKeyPress(.return, phases: .down) { _ in model.selectApp(app.id); return .handled }
-                        .help(app.name)
-                        .accessibilityLabel("使用 \(app.name)\(isDefault ? "，原默认应用" : "")，选择打开方式")
-                    }
-                }
-                .focusSection()
-                .padding(.horizontal, 22).padding(.bottom, 20)
-                if model.candidates.isEmpty {
-                    ContentUnavailableView("没有匹配的应用", systemImage: "square.grid.2x2", description: Text("可调整搜索条件，或查看全部应用。"))
-                    if model.onlyCompatible { Button("查看全部应用") { model.onlyCompatible = false }.padding(.bottom, 12) }
-                }
-            }
-            .focusSection()
-            .onMoveCommand { moveFocus($0) }
-        }
-    }
-
-    var advancedLayout: some View {
-        VStack(spacing: 0) {
-            let missingPermissions = missingAdvancedPermissions
-            if !missingPermissions.isEmpty { PermissionBanner(permissions: missingPermissions).padding(.horizontal, 20).padding(.top, 10) }
-            HStack(spacing: 12) {
-                TextField("搜索应用、窗口或打开方式", text: $model.search)
-                    .textFieldStyle(.roundedBorder).focused($focusedTarget, equals: .search)
-                    .onMoveCommand { moveFocus($0) }
-                    .onKeyPress(.tab, phases: .down) { moveTab(reverse: $0.modifiers.contains(.shift)) }
-                if model.candidates.contains(where: { BrowserService.isChromium($0.id) }) {
-                    Button { model.refreshSelectedTarget() } label: { Label("刷新", systemImage: "arrow.clockwise") }
-                        .buttonStyle(.bordered)
-                        .help("刷新浏览器个人资料和窗口权限状态")
-                }
-                Picker("筛选应用", selection: $model.onlyCompatible) { Text("推荐").tag(true); Text("全部").tag(false) }
-                    .pickerStyle(.segmented).frame(width: 150)
-            }.padding(.horizontal, 20).padding(.vertical, 10)
+    private var itemList: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("待打开项目").font(.headline)
             ScrollView(.vertical) {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(model.candidates, id: \.id) { app in
-                        let options = model.options(for: app)
-                        HStack(alignment: .top, spacing: 14) {
-                            HStack(spacing: 8) { AppIcon(path: app.path, size: 34); Text(app.name).font(.callout).lineLimit(2) }
-                                .frame(width: 150, alignment: .leading)
-                                .frame(minHeight: 60, alignment: .leading)
-                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 170), spacing: 8), count: 4), alignment: .leading, spacing: 8) {
-                                ForEach(options) { option in advancedOptionButton(option, app: app) }
-                            }
-                            .padding(.vertical, 8)
-                            .focusSection()
+                LazyVStack(spacing: 3) {
+                    if model.queue.grouped {
+                        ForEach(model.activeGroup?.urls ?? [], id: \.self) { itemRow($0, group: nil) }
+                    } else {
+                        ForEach(model.groups) { group in
+                            ForEach(group.urls, id: \.self) { itemRow($0, group: group) }
                         }
-                        .padding(.horizontal, 14)
-                        .overlay(alignment: .bottom) { Divider() }
                     }
-                }.padding(.horizontal, 8).padding(.bottom, 18)
-            }
-            .onMoveCommand { moveFocus($0) }
+                }.padding(2)
+            }.scrollIndicators(.automatic)
         }
-        .frame(minWidth: 1000, minHeight: 360)
+        .padding(9)
     }
 
-    func advancedOptionButton(_ option: RouteOption, app: AppInfo) -> some View {
-        let isDefault = model.isOriginalDefault(option, app: app)
-        return Button { Task { await model.choose(option, for: app) } } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(option.title).font(.callout.weight(.semibold)).lineLimit(1)
-                Text(option.detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-            }.frame(minWidth: 170, minHeight: 52, alignment: .leading).padding(.horizontal, 10)
+    private func itemRow(_ item: URL, group: PendingOpenGroup?) -> some View {
+        let rowFocused = focus == .item(item) || focus == .itemAction(item, "locate") || focus == .itemAction(item, "move")
+        let actionsVisible = hoveredItem == item || rowFocused
+        return HStack(spacing: 4) {
+            if model.advancedMode && model.queue.grouped {
+                Image(systemName: "line.3.horizontal").foregroundStyle(.secondary)
+                    .padding(.horizontal, 3).contentShape(Rectangle())
+                    .gesture(dragGesture(.item(item))).help("拖动项目")
+            }
+            Button { model.select(item) } label: {
+                Text(item.isFileURL ? item.lastPathComponent : item.absoluteString)
+                    .lineLimit(1).truncationMode(.middle)
+                    .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).help(item.isFileURL ? item.path : item.absoluteString)
+            .focusable().focused($focus, equals: .item(item))
+            .onKeyPress(keys: [.delete, .deleteForward]) { _ in model.remove([item]); return .handled }
+            itemActions(item).opacity(actionsVisible ? 1 : 0).allowsHitTesting(actionsVisible)
+            if let group { destinationIcon(group, size: 18) }
         }
-        .buttonStyle(RoutingOptionButtonStyle())
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(focusedTarget == .option("\(app.id):\(option.id)") ? Color.accentColor : (isDefault ? Color.accentColor : Color.primary.opacity(0.10)), lineWidth: focusedTarget == .option("\(app.id):\(option.id)") || isDefault ? 2 : 1))
-        .focused($focusedTarget, equals: .option("\(app.id):\(option.id)"))
-        .onMoveCommand { moveFocus($0) }
-        .onKeyPress(.tab, phases: .down) { moveTab(reverse: $0.modifiers.contains(.shift)) }
-        .onKeyPress(.return, phases: .down) { _ in Task { await model.choose(option, for: app) }; return .handled }
-        .accessibilityLabel("\(app.name)，\(option.title)，\(option.detail)\(isDefault ? "，原默认打开方式" : "")")
+        .padding(.horizontal, 5).frame(height: 31)
+        .background(model.selectedURL == item ? Color.accentColor.opacity(0.15)
+                    : hoveredItem == item ? Color.secondary.opacity(0.09) : .clear, in: RoundedRectangle(cornerRadius: 7))
+        .onHover { hovering in
+            if hovering { hoveredItem = item }
+            else if hoveredItem == item { hoveredItem = nil }
+        }
+        .overlay {
+            if rowFocused { RoundedRectangle(cornerRadius: 7).strokeBorder(.tint, lineWidth: 1).allowsHitTesting(false) }
+        }
     }
 
-    var optionGrid: some View {
-        VStack(spacing: 0) {
-            let _ = model.permissionRefreshToken
-            if let app = model.selectedApp {
-                let missingPermissions = OpenlyPermissionService.missing(for: app.id)
-                if !missingPermissions.isEmpty { PermissionBanner(permissions: missingPermissions).padding(.horizontal, 22).padding(.top, 12) }
+    @ViewBuilder private func itemActions(_ item: URL) -> some View {
+        if item.isFileURL {
+            locateButton(item).focusable().focused($focus, equals: .itemAction(item, "locate"))
+        }
+        if model.advancedMode && model.queue.grouped {
+            Button("移动", systemImage: "arrow.left.arrow.right") { moving = MovingItem(id: item) }
+                .labelStyle(.iconOnly).buttonStyle(.borderless).help("移动到其他组")
+                .focusable().focused($focus, equals: .itemAction(item, "move"))
+        }
+    }
+
+    private func locateButton(_ item: URL) -> some View {
+        Button("在访达中定位", systemImage: "location") {
+            NSWorkspace.shared.activateFileViewerSelecting([item])
+        }
+        .labelStyle(.iconOnly).buttonStyle(.borderless).help(item.path)
+    }
+
+    @ViewBuilder private func destinationIcon(_ group: PendingOpenGroup, size: CGFloat) -> some View {
+        if let app = model.destinationApp(for: group) { AppIcon(path: app.path, size: size) }
+        else if model.destination(for: group)?.toolID != nil {
+            Image(systemName: "terminal").frame(width: size, height: size)
+        }
+    }
+
+    private var openingPane: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                if !model.isSingle {
+                    Text(model.queue.grouped ? "本组打开方式" : "所选项目的打开方式").font(.headline)
+                }
+                Spacer(minLength: 0)
+                if model.advancedMode {
+                    Picker("高级视图", selection: $model.layout) {
+                        ForEach(OpeningLayout.allCases) { layout in
+                            Image(systemName: layout.symbol).accessibilityLabel(layout.rawValue).tag(layout)
+                        }
+                    }.labelsHidden().pickerStyle(.segmented).frame(width: 78)
+                }
             }
-            HStack(spacing: 10) {
-                TextField("搜索打开方式、个人资料或窗口", text: $model.optionSearch)
-                    .textFieldStyle(.roundedBorder)
-                    .focused($focusedTarget, equals: .search)
-                    .onMoveCommand { moveFocus($0) }
-                    .onKeyPress(.tab, phases: .down) { moveTab(reverse: $0.modifiers.contains(.shift)) }
-                Button { model.refreshSelectedTarget() } label: { Label("刷新", systemImage: "arrow.clockwise") }
-                    .buttonStyle(.bordered)
-                    .help("刷新个人资料、窗口和权限状态")
-                    .accessibilityLabel("刷新打开方式和权限状态")
+            if model.advancedMode && model.layout == .vertical { verticalOptions }
+            else {
+                appGrid
+                if showTools { toolOptions }
+                else if model.advancedMode, let app = model.visibleApp {
+                    ScrollView(.vertical) { horizontalOptions(app) }
+                }
             }
-            .padding(.horizontal, 22).padding(.top, 12)
-            ScrollView([.horizontal, .vertical]) {
-                VStack(alignment: .leading, spacing: 20) {
-                    if model.selectedApp == nil {
-                        ContentUnavailableView("选择一个应用", systemImage: "square.grid.2x2", description: Text("左侧选择应用后显示可行的打开方式。")).frame(minWidth: 420, minHeight: 180)
-                    }
-                    if let app = model.selectedApp, !model.supports(app) {
-                        Text("此应用未声明支持全部所选内容，选择下方选项后尝试打开。").font(.callout).foregroundStyle(.secondary)
-                    }
-                    ForEach(model.optionSections, id: \.self) { section in
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text(section).font(.headline)
-                            let columns = model.availableOptions.count == 1 ? [GridItem(.flexible(minimum: 420))] : optionColumns
-                            LazyVGrid(columns: columns, alignment: .leading, spacing: 12) {
-                                ForEach(model.availableOptions.filter { $0.section == section }) { option in
-                                    let isDefault = model.isOriginalDefault(option)
-                                    Button { Task { await model.choose(option) } } label: {
-                                        VStack(alignment: .leading, spacing: 6) {
-                                            Text(option.title).font(.headline).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
-                                            Text(option.detail).font(.caption).foregroundStyle(.secondary).lineLimit(2)
-                                        }
-                                        .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
-                                        .padding(.horizontal, 12).padding(.vertical, 9)
+        }
+        .padding(model.isSingle ? 0 : 9)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(GeometryReader { proxy in
+            Color.clear.onAppear { width = proxy.size.width }
+                .onChange(of: proxy.size.width) { _, value in width = value }
+        })
+    }
+
+    private var appIDs: [String] {
+        model.candidates.map(\.id) + (model.tools.isEmpty ? [] : ["tools"]) + ["custom"]
+    }
+
+    private var columns: Int {
+        let slot: CGFloat = model.isSingle ? 96 : 82
+        let available = max(1, Int((width + 7) / (slot + 7)))
+        let count = appIDs.count
+        guard model.isSingle, !model.advancedMode else { return min(count, available) }
+        let capacity = min(available, 8)
+        return (1...capacity).first { (count + $0 - 1) / $0 < $0 } ?? capacity
+    }
+
+    private var appGrid: some View {
+        let slot: CGFloat = model.isSingle ? 96 : 82
+        let row: CGFloat = model.isSingle ? 99 : 86
+        let rows = (appIDs.count + columns - 1) / columns
+        return ScrollView(.vertical) {
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(slot), spacing: 7), count: columns), spacing: 5) {
+                ForEach(model.candidates) { app in appCard(app) }
+                if !model.tools.isEmpty { specialCard("脚本工具", id: "tools", symbol: "terminal") { showTools = true } }
+                specialCard("自定义", id: "custom", symbol: "plus", action: chooseCustom)
+            }
+            .padding(.vertical, 4)
+            .frame(maxWidth: .infinity, alignment: model.isSingle ? .center : .leading)
+        }
+        .frame(height: row * CGFloat(min(rows, model.isSingle ? 3 : 2)) + 8)
+    }
+
+    private func appCard(_ app: AppInfo) -> some View {
+        let size: CGFloat = model.isSingle ? 64 : 52
+        let selected = !showTools && model.visibleApp?.id == app.id
+        return Button {
+            showTools = false; profileID = nil
+            model.chooseApp(app)
+        } label: {
+            VStack(spacing: 4) {
+                AppIcon(path: app.path, size: size).padding(5)
+                    .background(selected ? Color.secondary.opacity(0.25) : .clear,
+                                in: RoundedRectangle(cornerRadius: 19, style: .continuous))
+                Text(app.name).font(.caption).lineLimit(1)
+            }.frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.plain).help(app.name)
+        .modifier(AppKeyNavigation(focus: $focus, id: app.id, ids: appIDs, columns: columns))
+    }
+
+    private func specialCard(_ title: String, id: String, symbol: String, action: @escaping () -> Void) -> some View {
+        let size: CGFloat = model.isSingle ? 64 : 52
+        return Button(action: action) {
+            VStack(spacing: 4) {
+                Image(systemName: symbol).font(.system(size: size * 0.43))
+                    .frame(width: size, height: size)
+                    .background(.background.opacity(0.55), in: RoundedRectangle(cornerRadius: 12))
+                    .padding(5)
+                Text(title).font(.caption)
+            }.frame(maxWidth: .infinity)
+        }.buttonStyle(.plain)
+            .modifier(AppKeyNavigation(focus: $focus, id: id, ids: appIDs, columns: columns))
+    }
+
+    private var verticalOptions: some View {
+        ScrollView(.vertical) {
+            LazyVStack(alignment: .leading, spacing: 8) {
+                ForEach(model.candidates) { app in
+                    HStack(alignment: .top, spacing: 10) {
+                        Button {
+                            model.chooseApp(app)
+                        } label: {
+                            HStack(spacing: 5) {
+                                AppIcon(path: app.path, size: 30)
+                                Text(app.name).font(.callout).lineLimit(1)
+                            }
+                        }.buttonStyle(.plain).frame(width: 102, alignment: .leading)
+                            .modifier(AppKeyNavigation(focus: $focus, id: app.id, ids: appIDs, columns: 1))
+                        VStack(alignment: .leading, spacing: 3) {
+                            ForEach(sections(for: app), id: \.id) { section in
+                                HStack(alignment: .top, spacing: 6) {
+                                    if BrowserService.isChromium(app.id) {
+                                        Text(section.title).font(.caption).frame(width: 65, alignment: .leading)
                                     }
-                                    .buttonStyle(RoutingOptionButtonStyle())
-                                    .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 9))
-                                    .overlay(alignment: .topTrailing) {
-                                        if isDefault { Text("原默认").font(.caption2).foregroundStyle(.tint).padding(.horizontal, 7).padding(.vertical, 3).background(.thinMaterial, in: Capsule()).padding(7) }
-                                    }
-                                    .overlay(RoundedRectangle(cornerRadius: 9).stroke(focusedTarget == .option(option.id) ? Color.accentColor : (isDefault ? Color.accentColor : Color.primary.opacity(0.10)), lineWidth: focusedTarget == .option(option.id) || isDefault ? 2 : 1))
-                                    .focused($focusedTarget, equals: .option(option.id))
-                                    .onMoveCommand { moveFocus($0) }
-                                    .onKeyPress(.tab, phases: .down) { moveTab(reverse: $0.modifiers.contains(.shift)) }
-                                    .onKeyPress(.return, phases: .down) { _ in Task { await model.choose(option) }; return .handled }
-                                    .disabled(model.busy)
-                                    .help(option.title + " — " + option.detail)
-                                    .accessibilityLabel("\(option.title)，\(option.detail)\(isDefault ? "，原默认打开方式" : "")")
+                                    optionGrid(section.options, app: app)
                                 }
                             }
-                            .focusSection()
+                            targetStatus(app)
+                        }.task(id: app.id) { model.loadTargets(for: app) }
+                    }
+                    Divider()
+                }
+                if !model.tools.isEmpty { toolOptions; Divider() }
+                Button("自定义", systemImage: "plus", action: chooseCustom)
+                    .modifier(AppKeyNavigation(focus: $focus, id: "custom", ids: appIDs.filter { $0 != "tools" }, columns: 1))
+            }.padding(3)
+        }
+    }
+
+    private struct OptionSection {
+        let id: String
+        let title: String
+        var options: [RouteOption]
+    }
+
+    private func sections(for app: AppInfo) -> [OptionSection] {
+        var results: [OptionSection] = []
+        for option in model.options(for: app) {
+            let key = option.mode == "temporary" ? "temporary" : option.profile
+            if let index = results.firstIndex(where: { $0.id == key }) { results[index].options.append(option) }
+            else { results.append(OptionSection(id: key, title: option.section, options: [option])) }
+        }
+        return results
+    }
+
+    private func horizontalOptions(_ app: AppInfo) -> some View {
+        let all = sections(for: app)
+        let chosen = model.activeGroup.flatMap(model.destination(for:))?.option
+        let current = all.first { $0.id == profileID }
+            ?? all.first { $0.options.contains(where: { $0.id == chosen?.id }) } ?? all.first
+        return VStack(alignment: .leading, spacing: 6) {
+            if BrowserService.isChromium(app.id) {
+                ChoiceFlow {
+                    ForEach(all, id: \.id) { section in
+                        Button(section.title) { profileID = section.id }
+                            .buttonStyle(.bordered)
+                            .tint(current?.id == section.id ? Color.accentColor : .secondary)
+                    }
+                }
+            }
+            if let current { optionGrid(current.options, app: app) }
+            targetStatus(app)
+        }.frame(maxWidth: .infinity, alignment: .leading)
+            .padding(2)
+            .task(id: app.id) { model.loadTargets(for: app) }
+    }
+
+    private func optionGrid(_ options: [RouteOption], app: AppInfo) -> some View {
+        ChoiceFlow {
+            ForEach(options) { option in
+                let selected = model.activeGroup.flatMap(model.destination(for:))
+                Button(option.title) { model.choose(option, app: app) }
+                    .buttonStyle(.bordered)
+                    .tint(selected?.appID == app.id && selected?.option?.id == option.id ? Color.accentColor : .secondary)
+                    .help(option.detail.isEmpty ? option.title : option.detail)
+                    .focusable().focused($focus, equals: .option(app.id + ":" + option.id))
+            }
+        }
+    }
+
+    @ViewBuilder private func targetStatus(_ app: AppInfo) -> some View {
+        if let details = model.details[app.id] {
+            if details.loading { ProgressView().controlSize(.small) }
+            if let message = details.message { Text(message).font(.caption).foregroundStyle(.secondary) }
+        }
+    }
+
+    private var toolOptions: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text("脚本工具").font(.callout.weight(.semibold))
+            ChoiceFlow {
+                ForEach(model.tools) { tool in
+                    Button(tool.name) { model.chooseTool(tool) }
+                        .buttonStyle(.bordered).help(tool.path + " " + tool.arguments)
+                }
+            }
+        }
+    }
+
+    private var footer: some View {
+        HStack {
+            Button(model.queue.grouped ? "取消分组" : "自动分组") { model.setGrouping(!model.queue.grouped) }
+            Spacer()
+            Button("打开选中") { model.submit(.item) }.disabled(!model.canSubmit(.item))
+            if model.queue.grouped {
+                Button("打开本组 ×\(model.activeGroup?.urls.count ?? 0)") { model.submit(.group) }
+                    .buttonStyle(.borderedProminent).disabled(!model.canSubmit(.group))
+            }
+            Button("全部打开 ×\(model.items.count)") { model.submit(.all) }.disabled(!model.canSubmit(.all))
+        }.controlSize(.small)
+    }
+
+    private func chooseCustom() {
+        let panel = NSOpenPanel()
+        panel.message = "选择 App 或可执行脚本"
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.treatsFilePackagesAsDirectories = false
+        if panel.runModal() == .OK, let url = panel.url { model.addCustom(url) }
+    }
+
+    private func moveSheet(_ item: URL) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(item.isFileURL ? item.lastPathComponent : item.absoluteString).font(.headline).lineLimit(2)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 5) {
+                    ForEach(model.groups.filter { $0.type == OpenGroupType(item) && !$0.urls.contains(item) }) { group in
+                        Button { model.move(item, to: group.id); moving = nil } label: {
+                            HStack { Text(group.title); destinationIcon(group, size: 21); Spacer() }
+                                .padding(7).frame(minHeight: 38)
+                        }.buttonStyle(.bordered)
+                    }
+                    Button("新建组并移入", systemImage: "plus") { model.move(item, to: nil); moving = nil }
+                        .frame(maxWidth: .infinity, alignment: .leading).frame(minHeight: 38)
+                }
+            }.frame(idealHeight: 170, maxHeight: 220)
+            HStack { Spacer(); Button("取消") { moving = nil }.keyboardShortcut(.cancelAction) }
+        }.padding(15).frame(width: 360)
+    }
+
+    private var commandEditor: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("编辑本次脚本参数").font(.headline)
+            ScrollView(.vertical) {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach($model.commandEdits) { $edit in
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(edit.id.isFileURL ? edit.id.lastPathComponent : edit.id.absoluteString)
+                            Text(edit.command).font(.caption.monospaced()).foregroundStyle(.secondary)
+                            TextField("参数", text: $edit.arguments).textFieldStyle(.roundedBorder)
                         }
                     }
-                    if model.loadingTargets { HStack { ProgressView().controlSize(.small); Text("正在读取已有窗口和标签组，其他选项可直接使用。").foregroundStyle(.secondary) } }
-                    if !WindowAccess.trusted { Button("打开权限设置") { OpenlyPermissionService.openManagerPermissionPage() } }
-                    if !model.chromium && model.windows.isEmpty && WindowAccess.trusted {
-                        Text("未读取到目标应用通过辅助功能公开的已有窗口，请刷新后重试。系统未返回可执行的窗口对象，因此不会显示序号占位窗口。")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    if model.chromium {
-                        let id = model.selectedAppID ?? ""
-                        Text(BrowserBridge.connectionHint(appID: id, extensionID: model.bridgeIDs[id])).font(.callout).foregroundStyle(.secondary)
-                        if model.bridgeIDs[id] == nil { Text("先在管理界面的“打开接管 → 应用打开能力”中连接扩展，才能读取已有浏览器窗口和标签组。").font(.caption).foregroundStyle(.secondary) }
-                    }
-                    ForEach(model.targetErrors.keys.sorted(), id: \.self) { name in
-                        let message = model.targetErrors[name] ?? ""
-                        Text("\(name)：\(message)").font(.callout).foregroundStyle(.secondary)
-                    }
                 }
-                .padding(.horizontal, 22).padding(.bottom, 22)
-                .focusSection()
-            }
-            .onMoveCommand { moveFocus($0) }
-        }
-    }
-
-    var missingAdvancedPermissions: [OpenlyPermissionKind] {
-        var result: [OpenlyPermissionKind] = []
-        if model.candidates.contains(where: { BrowserService.isChromium($0.id) }), OpenlyPermissionService.state(for: .fullDiskAccess) == .missing { result.append(.fullDiskAccess) }
-        if OpenlyPermissionService.state(for: .accessibility) == .missing { result.append(.accessibility) }
-        return result
-    }
-
-    var footer: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if let error = model.error { Text(error).foregroundStyle(.red).textSelection(.enabled) }
+            }.frame(idealHeight: 220, maxHeight: 360)
             HStack {
-                if model.busy { ProgressView().controlSize(.small); Text("正在打开…") }
-                else {
-                    Text(model.step == "apps" ? (model.queue.isEmpty ? model.status : "另有 \(model.queue.count) 个请求待处理") : "点击打开方式即可执行")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                if model.step == "apps" { Button("其他应用…") { chooseOtherApp() }.buttonStyle(.link).accessibilityLabel("选择其他应用") }
                 Spacer()
-                Button("取消") { model.onDismiss?() }.keyboardShortcut(.cancelAction).disabled(model.busy)
+                Button("取消") { model.finishEditingCommands(open: false) }.keyboardShortcut(.cancelAction)
+                Button("打开") { model.finishEditingCommands(open: true) }.keyboardShortcut(.defaultAction)
             }
-        }
-        .padding(.horizontal, 20).padding(.vertical, 12)
+        }.padding().frame(width: 490)
     }
 
-    func chooseOtherApp() {
-        let panel = NSOpenPanel(); panel.allowedContentTypes = [.application]
-        if panel.runModal() == .OK, let url = panel.url, let id = Bundle(url: url)?.bundleIdentifier, id != RoutingRules.managerID {
-            if !model.apps.contains(where: { $0.id == id }) { model.apps.append(.init(id: id, name: url.deletingPathExtension().lastPathComponent, path: url.path, version: nil, isSystemApp: false, supportedExtensions: [], iconPath: nil)) }
-            model.selectApp(id)
+    private func dropFrame(_ slot: DropSlot) -> some View {
+        GeometryReader { proxy in
+            Color.clear.preference(key: DropFrames.self, value: [slot: proxy.frame(in: .named("OpenlyRoutes"))])
         }
+    }
+
+    private var dragType: OpenGroupType? {
+        switch drag {
+        case .item(let url): OpenGroupType(url)
+        case .group(let id): model.groups.first { $0.id == id }?.type
+        case nil: nil
+        }
+    }
+
+    private func isCompatible(_ group: PendingOpenGroup) -> Bool {
+        guard let dragType else { return true }
+        return dragType == group.type
+    }
+
+    private func showNewGroup(after group: PendingOpenGroup) -> Bool {
+        guard case .item = drag, group.type == dragType else { return false }
+        return model.groups.last(where: { $0.type == group.type })?.id == group.id
+    }
+
+    private func dragGesture(_ source: RouteDrag) -> some Gesture {
+        DragGesture(minimumDistance: 24, coordinateSpace: .named("OpenlyRoutes"))
+            .onChanged { value in
+                guard model.advancedMode, model.queue.grouped, !model.busy else { return }
+                drag = source; dragLocation = value.location
+            }
+            .onEnded { value in
+                guard let drag else { return }
+                defer { self.drag = nil; dragLocation = nil }
+                let slot = dropFrames.first { $0.value.contains(value.location) }?.key
+                switch (drag, slot) {
+                case (.item(let url), .group(let id)): model.move(url, to: id)
+                case (.item(let url), .newGroup): model.move(url, to: nil)
+                case (.item(let url), nil) where model.settings.createGroupOnDrop && dropFrames[.newGroup] != nil
+                    && CGRect(origin: .zero, size: panelSize).contains(value.location):
+                    model.move(url, to: nil)
+                case (.group(let source), .group(let target)): model.merge(source, into: target)
+                default: break
+                }
+            }
     }
 }
 
-struct RoutingAppTileButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.opacity(configuration.isPressed ? 0.62 : 1).contentShape(Rectangle())
+private struct AppKeyNavigation: ViewModifier {
+    var focus: NativeFocus<RouteFocus?>.Binding
+    var id: String
+    var ids: [String]
+    var columns: Int
+
+    func body(content: Content) -> some View {
+        content.focusable().focused(focus, equals: .app(id))
+            .onMoveCommand { direction in
+                switch direction {
+                case .left: _ = move(-1)
+                case .right: _ = move(1)
+                case .up: _ = move(-columns)
+                case .down: _ = move(columns)
+                @unknown default: break
+                }
+            }
+            .onKeyPress(.tab, phases: .down) { press in move(press.modifiers.contains(.shift) ? -1 : 1) }
+    }
+
+    private func move(_ offset: Int) -> KeyPress.Result {
+        guard let index = ids.firstIndex(of: id), ids.indices.contains(index + offset) else { return .ignored }
+        focus.wrappedValue = .app(ids[index + offset])
+        return .handled
     }
 }
 
-struct RoutingOptionButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.opacity(configuration.isPressed ? 0.66 : 1).contentShape(Rectangle())
+private struct ChoiceFlow: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        metrics(width: proposal.width ?? .greatestFiniteMagnitude, subviews: subviews).size
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let result = metrics(width: bounds.width, subviews: subviews)
+        for (subview, rect) in zip(subviews, result.rects) {
+            subview.place(at: CGPoint(x: bounds.minX + rect.minX, y: bounds.minY + rect.minY),
+                          anchor: .topLeading, proposal: ProposedViewSize(rect.size))
+        }
+    }
+    private func metrics(width: CGFloat, subviews: Subviews) -> (size: CGSize, rects: [CGRect]) {
+        var x: CGFloat = 0, y: CGFloat = 0, row: CGFloat = 0, used: CGFloat = 0
+        var rects: [CGRect] = []
+        for subview in subviews {
+            let ideal = subview.sizeThatFits(.unspecified)
+            let size = ideal.width > width ? subview.sizeThatFits(ProposedViewSize(width: width, height: nil)) : ideal
+            if x > 0 && x + size.width > width {
+                y += row + 5; x = 0; row = 0
+            }
+            rects.append(CGRect(origin: CGPoint(x: x, y: y), size: size))
+            used = max(used, x + size.width)
+            x += size.width + 5; row = max(row, size.height)
+        }
+        return (CGSize(width: used, height: y + row), rects)
     }
 }

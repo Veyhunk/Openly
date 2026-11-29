@@ -16,8 +16,8 @@ struct OpenlyMain {
 @MainActor final class OpenlyDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var managerWindow: NSWindow?
     var store: AppStore?
-    var routeModels: [UUID: RouterModel] = [:]
-    var routeWindows: [UUID: NSWindow] = [:]
+    private var router: RouterModel?
+    private var routeWindow: NSWindow?
     var statusItem: NSStatusItem?
     var lightweightWorkItem: DispatchWorkItem?
     var closeWindowExitOverride: Bool?
@@ -26,7 +26,7 @@ struct OpenlyMain {
     private var startupWindowTask: Task<Void, Never>?
     var residentBackground: Bool { OpenlyPreferences.residentBackground }
     func applicationWillFinishLaunching(_ notification: Notification) {
-        NSApp.setActivationPolicy(!OpenlyPreferences.dockIconVisible ? .accessory : .regular)
+        NSApp.setActivationPolicy(.accessory)
         NotificationCenter.default.addObserver(self, selector: #selector(preferencesChanged), name: OpenlyPreferences.didChange, object: nil)
         NSAppleEventManager.shared().setEventHandler(self, andSelector: #selector(handleURL(_:reply:)), forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL))
     }
@@ -57,28 +57,70 @@ struct OpenlyMain {
         guard OpenlyPreferences.takeoverEnabled else {
             Task {
                 await openOriginal(valid)
-                if !residentBackground && managerWindow == nil && routeModels.isEmpty { NSApp.terminate(nil) }
+                if !residentBackground && managerWindow == nil && router == nil { NSApp.terminate(nil) }
             }
             return
         }
-        let id = UUID(); let router = RouterModel(); router.enqueue(valid); routeModels[id] = router
-        let window = makeWindow(title: "用哪个应用打开？", size: NSSize(width: 760, height: 520))
+        if let router {
+            router.enqueue(valid)
+            if !router.busy && !router.showCommandEditor { showChooser() }
+            return
+        }
+        let router = RouterModel()
+        self.router = router
+        router.enqueue(valid)
+        let single = router.isSingle
+        let window = makeWindow(title: "选择打开方式", size: single ? NSSize(width: 570, height: 260) : NSSize(width: 1040, height: 500))
+        window.styleMask.insert(.fullSizeContentView)
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+        window.minSize = single ? NSSize(width: 450, height: 215) : NSSize(width: 640, height: 365)
         window.contentView = NSHostingView(rootView: RouteView(model: router))
-        window.minSize = NSSize(width: 680, height: 520); window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]; window.delegate = self; routeWindows[id] = window
-        router.onDismiss = { [weak self] in self?.finishRequest(id) }
-        router.onWillOpen = { [weak self] in self?.routeWindows[id]?.orderOut(nil) }
-        router.onFailure = { [weak self] in self?.showChooser(id) }
-        showChooser(id)
+        window.delegate = self
+        routeWindow = window
+        router.onDismiss = { [weak window] in window?.close() }
+        router.onCancel = { [weak window] in window?.performClose(nil) }
+        router.onWillOpen = { [weak window] in window?.orderOut(nil) }
+        router.onResume = { [weak self] in self?.showChooser() }
+        router.onItemsChanged = { [weak self] count in self?.resizeChooser(for: count) }
+        showChooser()
     }
-    func showChooser(_ id: UUID) {
-        guard let window = routeWindows[id], let router = routeModels[id] else { return }
-        if PerformanceProbe.enabled { window.orderFront(nil); DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { NSApp.terminate(nil) }; return }
-        window.deminiaturize(nil); NSApp.activate(ignoringOtherApps: true); window.makeKeyAndOrderFront(nil); window.orderFrontRegardless()
-        DispatchQueue.main.async { [weak window] in NSRunningApplication.current.activate(options: [.activateAllWindows, .activateIgnoringOtherApps]); window?.makeKeyAndOrderFront(nil) }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak window] in guard let window, window.isVisible, !window.isKeyWindow, !router.busy else { return }; window.level = .floating; window.orderFrontRegardless() }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak window] in if let window { PerformanceProbe.recordFocus(window) } }
+
+    private func showChooser() {
+        guard let window = routeWindow else { return }
+        if PerformanceProbe.enabled {
+            window.orderFront(nil)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { NSApp.terminate(nil) }
+            return
+        }
+        window.deminiaturize(nil)
+        NSApp.activate()
+        window.makeKeyAndOrderFront(nil)
+        DispatchQueue.main.async { [weak window] in
+            guard let window, window.isVisible, !window.isKeyWindow else { return }
+            window.makeKeyAndOrderFront(nil)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak window] in
+            if let window { PerformanceProbe.recordFocus(window) }
+        }
     }
-    func finishRequest(_ id: UUID) { routeWindows[id]?.close(); routeWindows.removeValue(forKey: id); routeModels.removeValue(forKey: id) }
+
+    private func resizeChooser(for count: Int) {
+        guard count > 0, let window = routeWindow else { return }
+        let single = count == 1
+        guard (window.minSize.width == 450) != single else { return }
+        window.minSize = single ? NSSize(width: 450, height: 215) : NSSize(width: 640, height: 365)
+        let size = single ? NSSize(width: 570, height: 260) : NSSize(width: 1040, height: 500)
+        let viewport = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame
+        if let viewport {
+            window.setContentSize(NSSize(width: min(size.width, viewport.width), height: min(size.height, viewport.height)))
+            window.setFrame(window.constrainFrameRect(window.frame, to: window.screen ?? NSScreen.main), display: true)
+        } else {
+            window.setContentSize(size)
+        }
+    }
+
     func showManager() {
         lightweightWorkItem?.cancel(); lightweightWorkItem = nil
         if managerWindow == nil {
@@ -117,11 +159,19 @@ struct OpenlyMain {
         } else { w.center() }
         return w
     }
-    func routeID(for window: NSWindow) -> UUID? { routeWindows.first { $0.value === window }?.key }
-    func windowDidBecomeKey(_ notification: Notification) { if let window = notification.object as? NSWindow, routeID(for: window) != nil { window.level = .normal } }
-    func windowDidResignKey(_ notification: Notification) { if let window = notification.object as? NSWindow, routeID(for: window) != nil { window.level = .normal } }
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        if let id = routeID(for: sender) { guard routeModels[id]?.busy != true else { return false }; routeModels[id]?.cancelAll(); return true }
+        if sender === routeWindow, let router {
+            guard !router.busy else { return false }
+            if router.items.count > 1 {
+                let alert = NSAlert()
+                alert.messageText = "关闭打开面板？"
+                alert.informativeText = "\(router.items.count) 个待打开项目会被移除。"
+                alert.addButton(withTitle: "继续选择")
+                alert.addButton(withTitle: "关闭面板")
+                guard alert.runModal() == .alertSecondButtonReturn else { return false }
+            }
+            return true
+        }
         if sender === managerWindow {
             if store?.busy == true { store?.stop = true; return false }
             guard residentBackground else { return true }
@@ -131,7 +181,11 @@ struct OpenlyMain {
     }
     func windowWillClose(_ notification: Notification) {
         guard let window = notification.object as? NSWindow else { return }
-        if let id = routeID(for: window) { routeModels[id]?.cancelAll(); routeWindows.removeValue(forKey: id); routeModels.removeValue(forKey: id) }
+        if window === routeWindow {
+            router?.cancelAll()
+            router = nil
+            routeWindow = nil
+        }
         if window === managerWindow {
             UserDefaults.standard.set(NSStringFromRect(window.frame), forKey: "Openly.managerFrame")
             managerWindow = nil; store = nil
@@ -146,7 +200,7 @@ struct OpenlyMain {
     }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if shuttingDown { return .terminateNow }
-        if routeModels.values.contains(where: { $0.busy }) || store?.busy == true { store?.stop = true; let alert = NSAlert(); alert.messageText = "正在完成当前操作"; alert.informativeText = "当前打开或关联修改完成后才能退出。"; alert.runModal(); return .terminateCancel }
+        if router?.busy == true || store?.busy == true { store?.stop = true; let alert = NSAlert(); alert.messageText = "正在完成当前操作"; alert.informativeText = "当前打开或关联修改完成后才能退出。"; alert.runModal(); return .terminateCancel }
         return .terminateNow
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { closeWindowExitOverride ?? !residentBackground }
@@ -154,6 +208,7 @@ struct OpenlyMain {
         let main = NSMenu(); let appMenu = NSMenu(); let appItem = NSMenuItem(); appItem.submenu = appMenu; main.addItem(appItem); appMenu.addItem(withTitle: "关于 Openly", action: #selector(about), keyEquivalent: "").target = self; appMenu.addItem(.separator()); appMenu.addItem(withTitle: "退出 Openly", action: #selector(quitOpenly), keyEquivalent: "q").target = self
         let file = NSMenu(title: "文件"); let item = NSMenuItem(title: "文件", action: nil, keyEquivalent: ""); item.submenu = file; main.addItem(item); file.addItem(withTitle: "导出配置…", action: #selector(exportConfig), keyEquivalent: "S").target = self; file.addItem(withTitle: "导入配置…", action: #selector(importConfig), keyEquivalent: "O").target = self
         let edit = NSMenu(title: "编辑"); let editItem = NSMenuItem(title: "编辑", action: nil, keyEquivalent: ""); editItem.submenu = edit; main.addItem(editItem); for (title, action, key) in [("撤销", "undo:", "z"), ("剪切", "cut:", "x"), ("复制", "copy:", "c"), ("粘贴", "paste:", "v"), ("全选", "selectAll:", "a")] { edit.addItem(withTitle: title, action: Selector(action), keyEquivalent: key) }
+        edit.addItem(withTitle: "查找…", action: #selector(find), keyEquivalent: "f").target = self
         let view = NSMenu(title: "视图"); let vi = NSMenuItem(title: "视图", action: nil, keyEquivalent: ""); vi.submenu = view; main.addItem(vi); view.addItem(withTitle: "刷新", action: #selector(refresh), keyEquivalent: "r").target = self; view.addItem(withTitle: "偏好设置…", action: #selector(openPreferences), keyEquivalent: ",").target = self; NSApp.mainMenu = main
     }
     @objc func openFromStatusItem() { showManager() }
@@ -251,7 +306,14 @@ struct OpenlyMain {
         if remember.state == .on { OpenlyPreferences.closeWindowBehavior = exit ? "exit" : "keep" }
         return true
     }
-    @objc func refresh() { Task { await store?.refresh() } }
+    @objc func find() {
+        if NSApp.keyWindow === routeWindow { router?.searchRequest += 1 }
+        else { store?.searchRequest += 1 }
+    }
+    @objc func refresh() {
+        if NSApp.keyWindow === routeWindow { router?.refreshApps() }
+        else { Task { await store?.refresh() } }
+    }
     @objc func exportConfig() { store?.exportConfig() }
     @objc func importConfig() { store?.importConfig() }
     @objc func about() { NSApp.orderFrontStandardAboutPanel(options: [.applicationName: "Openly", .applicationVersion: AppVersion.display, .credits: NSAttributedString(string: "打开方式，一目了然")]) }

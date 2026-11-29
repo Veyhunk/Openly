@@ -57,46 +57,48 @@ import Foundation
         XCTAssertFalse(BrowserBridge.validExtensionID("../bad"))
         XCTAssertFalse(BrowserBridge.validExtensionID(String(repeating: "z", count: 32)))
     }
-    func testAppGridDefaultsToSupportedApps() {
-        let model = RouterModel()
-        model.urls = [URL(fileURLWithPath: "/tmp/sample.txt")]
-        model.apps = [
-            .init(id: "supported", name: "Text", path: "/tmp/Text.app", version: nil, isSystemApp: false, supportedExtensions: ["txt"], iconPath: nil, supportedSchemes: []),
+    func testAppGridDefaultsToSupportedApps() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Openly-candidates-" + UUID().uuidString)
+        setenv("OPENLY_STATE_DIR", folder.path, 1)
+        let automatic = OpenlyPreferences.autoOpenSingleOption
+        let advanced = OpenlyPreferences.advancedRoutingMode
+        OpenlyPreferences.autoOpenSingleOption = false
+        OpenlyPreferences.advancedRoutingMode = false
+        defer {
+            OpenlyPreferences.autoOpenSingleOption = automatic
+            OpenlyPreferences.advancedRoutingMode = advanced
+            unsetenv("OPENLY_STATE_DIR"); try? FileManager.default.removeItem(at: folder)
+        }
+        var stored = LocalState()
+        stored.apps = [
+            .init(id: "supported", name: "Text", path: "/tmp/Text.app", version: nil, isSystemApp: false, supportedExtensions: ["openlysample"], iconPath: nil, supportedSchemes: []),
             .init(id: "other", name: "Other", path: "/tmp/Other.app", version: nil, isSystemApp: false, supportedExtensions: ["pdf"], iconPath: nil, supportedSchemes: [])
         ]
-        model.updateCompatibility()
+        try StateFiles.write(stored)
+        let model = RouterModel()
+        model.enqueue([URL(fileURLWithPath: "/tmp/sample.openlysample"), URL(fileURLWithPath: "/tmp/second.openlysample")])
         XCTAssertEqual(model.candidates.map(\.id), ["supported"])
-        model.onlyCompatible = false
-        XCTAssertEqual(model.candidates.count, 2)
-        let advancedMode = OpenlyPreferences.advancedRoutingMode
-        OpenlyPreferences.advancedRoutingMode = false
-        defer { OpenlyPreferences.advancedRoutingMode = advancedMode }
-        model.selectApp("supported")
-        XCTAssertEqual(model.step, "options")
-        model.backToApps()
-        OpenlyPreferences.advancedRoutingMode = true
-        model.selectApp("supported")
-        XCTAssertEqual(model.step, "advanced")
-        model.backToApps()
-        XCTAssertEqual(model.step, "apps")
-        XCTAssertEqual(model.urls[0].lastPathComponent, "sample.txt")
+        model.chooseApp(model.candidates[0])
+        XCTAssertTrue(model.details.isEmpty)
+        XCTAssertEqual(model.activeGroup?.destination?.appID, "supported")
     }
+
     func testBrowserCardsEnumerateProfilesWindowsAndGroups() {
         let model = RouterModel()
-        model.apps = [.init(id: "com.google.Chrome", name: "Chrome", path: "/tmp/Chrome.app", version: nil, isSystemApp: false, supportedExtensions: [], iconPath: nil, supportedSchemes: ["https"])]
-        model.selectedAppID = "com.google.Chrome"
-        model.profiles = [.init(id: "Default", name: "Personal"), .init(id: "Profile 1", name: "Work")]
-        model.browserSnapshots["Profile 1"] = .init(windows: [.init(id: 10, title: "Project", incognito: false, count: 3)], groups: [.init(id: 20, windowId: 10, title: "References", color: "blue")])
-        let options = model.availableOptions
+        let options = model.browserOptions(
+            [.init(id: "Default", name: "Personal"), .init(id: "Profile 1", name: "Work")],
+            snapshots: ["Profile 1": .init(windows: [.init(id: 10, title: "Project", incognito: false, count: 3)],
+                                          groups: [.init(id: 20, windowId: 10, title: "References", color: "blue")])]
+        )
         XCTAssertEqual(options.count, 9)
+        XCTAssertEqual(options.prefix(3).map(\.title), ["默认", "新窗口", "无痕窗口"])
         XCTAssertEqual(Set(options.map(\.id)).count, options.count)
         XCTAssertEqual(options.filter { $0.mode == "temporary" }.count, 1)
         let group = options.first { $0.groupID == 20 }!
         XCTAssertEqual(group.profile, "Profile 1")
         XCTAssertEqual(group.browserWindowID, 10)
-        model.optionSearch = "References"
-        XCTAssertEqual(model.availableOptions.count, 1)
     }
+
     func testCorruptStateIsPreserved() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Openly-corrupt-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -143,15 +145,15 @@ import Foundation
         XCTAssertThrowsError(try ScriptTool.invocation("{item}", urls: [file, link]))
     }
 
-    @MainActor func testQueueNeverChangesConfirmedRequest() {
-        let model = RouterModel()
-        model.urls = [URL(fileURLWithPath: "/tmp/first.txt")]
-        model.enqueue([URL(fileURLWithPath: "/tmp/second.txt")])
-        XCTAssertEqual(model.urls[0].lastPathComponent, "first.txt")
-        XCTAssertEqual(model.queue.count, 1)
-        XCTAssertTrue(model.next())
-        XCTAssertEqual(model.urls[0].lastPathComponent, "second.txt")
-        XCTAssertFalse(model.next())
+    func testQueueNeverChangesConfirmedRequest() {
+        let first = URL(fileURLWithPath: "/tmp/first.txt")
+        let second = URL(fileURLWithPath: "/tmp/second.txt")
+        var queue = OpenQueue(grouped: true)
+        queue.append([first])
+        let confirmed = queue.groups[0].urls
+        queue.append([second])
+        queue.remove(Set(confirmed))
+        XCTAssertEqual(queue.groups[0].urls, [second])
     }
 }
 
@@ -179,7 +181,7 @@ func XCTAssertThrowsError<T>(_ expression: @autoclosure () throws -> T) { do { _
         try tests.testScriptArgumentsArePassedAsSeparateTokens()
         tests.testQueueNeverChangesConfirmedRequest()
         try tests.testCorruptStateIsPreserved()
-        tests.testAppGridDefaultsToSupportedApps()
+        try tests.testAppGridDefaultsToSupportedApps()
         tests.testBrowserCardsEnumerateProfilesWindowsAndGroups()
         print("PASS: 15 routing, recovery, import, isolation and queue checks")
     }

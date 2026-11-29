@@ -104,6 +104,19 @@ struct OpenQueue {
         }
     }
 
+    mutating func collapseByType() {
+        guard grouped else { return }
+        var collapsed: [PendingOpenGroup] = []
+        for group in groups {
+            if let index = collapsed.firstIndex(where: { $0.type == group.type }) {
+                collapsed[index].urls += group.urls
+            } else {
+                collapsed.append(group)
+            }
+        }
+        groups = collapsed
+    }
+
     mutating func move(_ url: URL, to destinationID: UUID?) {
         guard grouped, let source = groups.firstIndex(where: { $0.urls.contains(url) }) else { return }
         let group = groups[source]
