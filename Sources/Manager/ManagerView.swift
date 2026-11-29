@@ -10,7 +10,7 @@ struct ManagerView: View {
                 Section("设置") {
                     Label("通用", systemImage: "gearshape").tag("通用")
                     Label("打开", systemImage: "arrow.up.forward.app").tag("打开")
-                    Label("文件后缀", systemImage: "doc.text").tag("文件后缀")
+                    Label("后缀管理", systemImage: "doc.text").tag("后缀管理")
                     Label("脚本工具", systemImage: "terminal").tag("脚本工具")
                     Label("权限设置", systemImage: "lock.shield").tag("权限设置")
                 }
@@ -24,13 +24,13 @@ struct ManagerView: View {
             VStack(spacing: 0) {
                 switch store.page {
                 case "通用": GeneralPreferencesView()
-                case "文件后缀": SuffixSettingsView(store: store)
+                case "后缀管理": SuffixSettingsView(store: store)
                 case "脚本工具": ScriptPreferencesView()
                 case "权限设置": PermissionSettingsView()
                 case "检查文件": FileCheckView()
                 default: OpeningPreferencesView(store: store)
                 }
-                if store.page == "文件后缀" {
+                if store.page == "后缀管理" {
                     Divider()
                     HStack {
                         if store.loading { ProgressView().controlSize(.small) }
@@ -44,7 +44,7 @@ struct ManagerView: View {
             .navigationTitle(store.page)
         }
         .toolbar {
-            if store.page == "文件后缀" {
+            if store.page == "后缀管理" {
                 ToolbarItem {
                     Button("刷新", systemImage: "arrow.clockwise") { Task { await store.refresh() } }
                         .disabled(store.loading || store.busy)

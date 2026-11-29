@@ -3,7 +3,10 @@ import Foundation
 @MainActor
 enum OpenlyPreferences {
     static var settingsPane: String {
-        get { UserDefaults.standard.string(forKey: "settingsPane") ?? "打开" }
+        get {
+            let value = UserDefaults.standard.string(forKey: "settingsPane") ?? "打开"
+            return value == "文件后缀" ? "后缀管理" : value
+        }
         set { UserDefaults.standard.set(newValue, forKey: "settingsPane") }
     }
 
