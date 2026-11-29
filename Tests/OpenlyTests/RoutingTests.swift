@@ -109,6 +109,40 @@ import Foundation
         store.persist()
         XCTAssertEqual(try Data(contentsOf: folder.appendingPathComponent("state.json")), original)
     }
+    func testSelectedRoutesSurviveRegroupAndMerge() {
+        let a = URL(fileURLWithPath: "/tmp/A.PDF")
+        let b = URL(fileURLWithPath: "/tmp/B.pdf")
+        let c = URL(fileURLWithPath: "/tmp/C.pdf")
+        let web = URL(string: "https://example.org/demo")!
+        var queue = OpenQueue(grouped: false)
+        queue.append([a, b, c, web, a])
+        XCTAssertEqual(queue.groups.count, 4)
+        queue.choose(.init(appID: "preview"), for: queue.groups[0].id)
+        queue.choose(.init(appID: "finder"), for: queue.groups[1].id)
+        queue.choose(.init(appID: "preview"), for: queue.groups[2].id)
+        queue.changeGrouping(true)
+        let source = queue.groups.first { $0.urls.contains(a) }!
+        let target = queue.groups.first { $0.urls.contains(b) }!
+        let webGroup = queue.groups.first { $0.urls.contains(web) }!
+        XCTAssertEqual(source.urls, [a, c])
+        queue.merge(source.id, into: webGroup.id)
+        XCTAssertEqual(queue.groups.count, 3)
+        queue.merge(source.id, into: target.id)
+        XCTAssertEqual(queue.groups.first { $0.id == target.id }?.destination?.appID, "finder")
+        queue.remove([b])
+        queue.changeGrouping(false)
+        XCTAssertEqual(queue.groups.filter { $0.destination?.appID == "finder" }.flatMap(\.urls), [a, c])
+    }
+
+    func testScriptArgumentsArePassedAsSeparateTokens() throws {
+        let file = URL(fileURLWithPath: "/tmp/季度 报告.pdf")
+        let link = URL(string: "https://example.org/?q=%24%28demo%29")!
+        let tokens = try ScriptTool.invocation("--label '报告 1' {items}", urls: [file, link])
+        XCTAssertEqual(tokens, ["--label", "报告 1", file.path, link.absoluteString])
+        XCTAssertThrowsError(try ScriptTool.invocation("--label '未关闭 {item}", urls: [file]))
+        XCTAssertThrowsError(try ScriptTool.invocation("{item}", urls: [file, link]))
+    }
+
     @MainActor func testQueueNeverChangesConfirmedRequest() {
         let model = RouterModel()
         model.urls = [URL(fileURLWithPath: "/tmp/first.txt")]
@@ -126,7 +160,7 @@ func XCTAssertTrue(_ value: Bool, file: StaticString = #filePath, line: UInt = #
 func XCTAssertFalse(_ value: Bool, file: StaticString = #filePath, line: UInt = #line) { precondition(!value, "Expected false", file: (file), line: line) }
 func XCTAssertNil<T>(_ value: T?, file: StaticString = #filePath, line: UInt = #line) { precondition(value == nil, "Expected nil", file: (file), line: line) }
 func XCTAssertNoThrow(_ expression: @autoclosure () throws -> Void) { do { try expression() } catch { fatalError("Unexpected error: \(error)") } }
-func XCTAssertThrowsError(_ expression: @autoclosure () throws -> Void) { do { try expression(); fatalError("Expected error") } catch {} }
+func XCTAssertThrowsError<T>(_ expression: @autoclosure () throws -> T) { do { _ = try expression(); fatalError("Expected error") } catch {} }
 
 @main struct TestMain {
     @MainActor static func main() async throws {
@@ -141,10 +175,12 @@ func XCTAssertThrowsError(_ expression: @autoclosure () throws -> Void) { do { t
         tests.testBrowserArgumentsKeepURLAsSingleArgument()
         try tests.testBrowserProfileParserKeepsAllProfiles()
         tests.testExtensionIDValidation()
+        tests.testSelectedRoutesSurviveRegroupAndMerge()
+        try tests.testScriptArgumentsArePassedAsSeparateTokens()
         tests.testQueueNeverChangesConfirmedRequest()
         try tests.testCorruptStateIsPreserved()
         tests.testAppGridDefaultsToSupportedApps()
         tests.testBrowserCardsEnumerateProfilesWindowsAndGroups()
-        print("PASS: 13 routing, recovery, import, isolation and queue checks")
+        print("PASS: 15 routing, recovery, import, isolation and queue checks")
     }
 }

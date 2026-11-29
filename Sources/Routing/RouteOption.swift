@@ -1,6 +1,6 @@
 import Foundation
 
-struct RouteOption: Identifiable, Sendable {
+struct RouteOption: Identifiable, Sendable, Equatable {
     let id: String
     let section: String
     let title: String

@@ -36,6 +36,21 @@ enum OpenlyPreferences {
         get { value("Openly.takeoverEnabled", default: true) }
         set { defaults.set(newValue, forKey: "Openly.takeoverEnabled"); notify() }
     }
+    static var routing: RoutingPreferences {
+        get { decode("Openly.routing", fallback: RoutingPreferences()) }
+        set { encode(newValue, key: "Openly.routing"); notify() }
+    }
+    static var openingHistory: [String: [String: OpeningRecord]] {
+        get { decode("Openly.openingHistory", fallback: [:]) }
+        set { encode(newValue, key: "Openly.openingHistory") }
+    }
+    private static func decode<T: Decodable>(_ key: String, fallback: T) -> T {
+        guard let data = defaults.data(forKey: key) else { return fallback }
+        return (try? JSONDecoder().decode(T.self, from: data)) ?? fallback
+    }
+    private static func encode<T: Encodable>(_ value: T, key: String) {
+        if let data = try? JSONEncoder().encode(value) { defaults.set(data, forKey: key) }
+    }
     static var lastBrowserAppID: String? {
         get { defaults.string(forKey: "Openly.lastBrowserAppID") }
         set {
