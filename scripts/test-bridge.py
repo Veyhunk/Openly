@@ -21,7 +21,7 @@ with tempfile.TemporaryDirectory(prefix='openly-bridge-test-') as directory:
     assert send({'token': token, 'action': 'claim'}) == request
     assert 'error' in send({'token': token, 'action': 'claim'})
     assert send({'token': token, 'action': 'complete', 'result': {'windows': []}}) == {'ok': True}
-    assert json.loads((folder / (token + '.result.json')).read_text()) == {'windows': []}
+    assert json.loads((folder / (token + '.result.json')).read_text()) == {'windows': [], 'browserProcessID': os.getpid()}
     assert 'error' in send({'token': token, 'action': 'complete', 'result': {}})
     expired = str(uuid.uuid4()); (folder / (expired + '.json')).write_text(json.dumps({'expires': 0}))
     assert 'error' in send({'token': expired, 'action': 'claim'})

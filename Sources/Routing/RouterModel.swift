@@ -434,9 +434,10 @@ final class RouterModel {
             : [.standard])
         let native = automationTargets[app.id]?.options ?? []
         let fallback = browserAXTargets[app.id]?.options ?? []
-        let canMatchIDs = !native.isEmpty && BrowserService.isChromium(app.id)
-            && NSRunningApplication.runningApplications(withBundleIdentifier: app.id).count == 1
-        return Self.prioritizedBrowserOptions(standard, automation: native, fallback: fallback, canMatchIDs: canMatchIDs)
+        let processIDs = BrowserService.isChromium(app.id) && !native.isEmpty
+            ? Set(NSRunningApplication.runningApplications(withBundleIdentifier: app.id).map(\.processIdentifier))
+            : []
+        return Self.prioritizedBrowserOptions(standard, automation: native, fallback: fallback, runningProcessIDs: processIDs)
     }
 
     static func supportsBrowserWindows(_ appID: String) -> Bool {
@@ -444,12 +445,18 @@ final class RouterModel {
     }
 
     static func prioritizedBrowserOptions(_ standard: [RouteOption], automation: [RouteOption],
-                                          fallback: [RouteOption], canMatchIDs: Bool) -> [RouteOption] {
-        let extensionIDs = Set(standard.compactMap(\.browserWindowID))
-        if extensionIDs.isEmpty && automation.isEmpty { return standard + fallback }
+                                          fallback: [RouteOption], runningProcessIDs: Set<Int32>) -> [RouteOption] {
+        let extensionWindows = standard.filter { $0.browserWindowID != nil }
+        if extensionWindows.isEmpty && automation.isEmpty { return standard + fallback }
         let native = automation.filter { option in
-            guard canMatchIDs, let window = option.scriptWindow else { return true }
-            return !extensionIDs.contains(Int(window.id))
+            guard let window = option.scriptWindow else { return true }
+            return !extensionWindows.contains { candidate in
+                guard candidate.browserWindowID == Int(window.id) else { return false }
+                if let processID = candidate.browserProcessID {
+                    return runningProcessIDs.contains(processID) && processID == window.processID
+                }
+                return runningProcessIDs == [window.processID]
+            }
         }
         return standard + native
     }
@@ -479,10 +486,12 @@ final class RouterModel {
     func loadBrowserAutomation(for appID: String, requested: Bool = false) {
         guard advancedMode, BrowserAutomation.supports(appID) else { return }
         guard let permission = BrowserAutomation.permission(for: appID, request: requested) else {
+            OpenlyLog.browser.notice("Automation windows skipped appID=\(appID, privacy: .public) reason=not-running")
             automationTargets[appID] = BrowserAutomationTargets(message: "请先打开浏览器，再点击刷新。")
             return
         }
         guard permission == noErr else {
+            OpenlyLog.browser.notice("Automation windows skipped appID=\(appID, privacy: .public) permissionStatus=\(permission, privacy: .public)")
             automationTargets[appID] = BrowserAutomationTargets(
                 message: requested ? "系统尚未允许 Openly 控制此浏览器。请在「权限设置」中检查自动化权限。" : nil,
                 canRequest: true
@@ -491,6 +500,7 @@ final class RouterModel {
         }
         do {
             let nativeWindows = try BrowserAutomation.windows(for: appID)
+            OpenlyLog.browser.notice("Automation windows appID=\(appID, privacy: .public) count=\(nativeWindows.count, privacy: .public)")
             let options = nativeWindows.map { window in
                 RouteOption(id: "native:\(window.processID):\(window.id)", section: BrowserService.isChromium(appID) ? "账号未识别" : "已有窗口",
                             title: "窗口·" + window.title, mode: "scriptBrowserWindow", scriptWindow: window)
@@ -555,15 +565,24 @@ final class RouterModel {
                         loading: loading, needsAuthorization: denied, needsBrowserSetup: !bridgeReady
                     )
                 }
-                update(loading: running && bridgeReady)
+                // An extension probe can open a new foreground window if the profile has no window.
+                let activeProfiles = result.activeProfiles
+                if running, bridgeReady, activeProfiles.isEmpty {
+                    messages.append("未确认哪些账号已有窗口；可在权限设置逐个刷新扩展。")
+                }
+                let skipped = result.profiles.filter { !result.activeProfileIDs.contains($0.id) }.map(\.id).joined(separator: ",")
+                OpenlyLog.browser.notice("Window refresh appID=\(id, privacy: .public) browserRunning=\(running, privacy: .public) profileRead=\(String(describing: result.state), privacy: .public) profiles=\(result.profiles.count, privacy: .public) activeProfiles=\(activeProfiles.count, privacy: .public) skippedProfiles=\(skipped, privacy: .public) bridgeReady=\(bridgeReady, privacy: .public)")
+                update(loading: running && bridgeReady && !activeProfiles.isEmpty)
                 if running, bridgeReady, let bridgeID {
                     var failed = false
-                    for profile in result.profiles {
+                    for profile in activeProfiles {
                         do {
                             let data = try await BrowserBridge.request(app: app, profile: profile.id,
                                 extensionID: bridgeID, payload: ["action": "list"])
                             guard !Task.isCancelled, advancedMode else { return }
-                            snapshots[profile.id] = try JSONDecoder().decode(BrowserSnapshot.self, from: data)
+                            let snapshot = try JSONDecoder().decode(BrowserSnapshot.self, from: data)
+                            snapshots[profile.id] = snapshot
+                            OpenlyLog.browser.notice("Window refresh result appID=\(id, privacy: .public) profile=\(profile.id, privacy: .public) windows=\(snapshot.windows.count, privacy: .public) browserPID=\(snapshot.browserProcessID ?? 0, privacy: .public)")
                         } catch {
                             guard !Task.isCancelled, advancedMode else { return }
                             failed = true
@@ -574,6 +593,11 @@ final class RouterModel {
                     if failed { messages.append("部分窗口未能读取。请确认对应身份已启用 Openly 扩展，再刷新。") }
                 }
                 update(loading: false)
+                let shown = options(for: app)
+                let extensionWindows = shown.filter { $0.browserWindowID != nil && $0.groupID == nil }.count
+                let unidentifiedWindows = shown.filter { $0.scriptWindow != nil }.count
+                let reportedPIDCount = Set(snapshots.values.compactMap(\.browserProcessID)).count
+                OpenlyLog.browser.notice("Window source summary appID=\(id, privacy: .public) extensionWindows=\(extensionWindows, privacy: .public) unidentifiedWindows=\(unidentifiedWindows, privacy: .public) extensionReportedProcesses=\(reportedPIDCount, privacy: .public)")
             } else {
                 await Task.yield()
                 guard !Task.isCancelled, advancedMode else { return }
@@ -607,11 +631,11 @@ final class RouterModel {
             if let snapshot = snapshots[profile.id] {
                 for window in snapshot.windows where !window.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     options.append(.init(id: profile.id + ":w:" + String(window.id), section: profile.name,
-                                         title: "窗口·" + window.title, mode: "browserWindow", profile: profile.id, browserWindowID: window.id))
+                                         title: "窗口·" + window.title, mode: "browserWindow", profile: profile.id, browserWindowID: window.id, browserProcessID: snapshot.browserProcessID))
                     for group in snapshot.groups where group.windowId == window.id && !group.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         options.append(.init(id: profile.id + ":g:" + String(group.id), section: profile.name,
                             title: "标签组·" + group.title, detail: window.title, mode: "browserWindow",
-                            profile: profile.id, browserWindowID: window.id, groupID: group.id))
+                            profile: profile.id, browserWindowID: window.id, browserProcessID: snapshot.browserProcessID, groupID: group.id))
                     }
                 }
             }

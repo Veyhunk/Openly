@@ -9,6 +9,7 @@ struct RouteOption: Identifiable, Sendable, Equatable {
     var profile = "Default"
     var windowToken: UUID?
     var browserWindowID: Int?
+    var browserProcessID: Int32?
     var groupID: Int?
     var scriptWindow: ScriptBrowserWindow?
 

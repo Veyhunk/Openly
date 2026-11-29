@@ -45,6 +45,7 @@ struct BrowserGroup: Codable, Identifiable, Sendable {
 struct BrowserSnapshot: Codable, Sendable {
     var windows: [BrowserWindow]
     var groups: [BrowserGroup]
+    var browserProcessID: Int32?
 }
 
 enum BrowserProfileAccessState: Equatable, Sendable {
@@ -57,6 +58,8 @@ enum BrowserProfileAccessState: Equatable, Sendable {
 struct BrowserProfileReadResult: Sendable {
     let profiles: [BrowserProfile]
     let state: BrowserProfileAccessState
+    var activeProfileIDs: Set<String> = []
+    var activeProfiles: [BrowserProfile] { profiles.filter { activeProfileIDs.contains($0.id) } }
 }
 
 enum BrowserService {
@@ -97,32 +100,38 @@ enum BrowserService {
             return .init(id: id, name: name, account: account)
         }
         guard !profiles.isEmpty else { return .init(profiles: fallback, state: .invalid) }
-        return .init(profiles: profiles, state: .available)
+        let activeIDs = Set(profile["last_active_profiles"] as? [String] ?? [])
+        return .init(profiles: profiles, state: .available, activeProfileIDs: activeIDs)
     }
     static func profiles(_ id: String) -> [BrowserProfile] { profileReadResult(id).profiles }
     static func profileAccessState(_ id: String) -> BrowserProfileAccessState { profileReadResult(id).state }
-    static func arguments(profile: String, mode: String, urls: [URL], temporaryDirectory: URL? = nil) -> [String] {
+    static func arguments(profile: String, mode: String, urls: [URL], temporaryDirectory: URL? = nil, background: Bool = false) -> [String] {
         var args: [String] = []
         if let temporaryDirectory { args += ["--user-data-dir=" + temporaryDirectory.path] }
         else { args += ["--profile-directory=" + profile] }
         if mode == "new" || mode == "temporary" { args.append("--new-window") }
         if mode == "incognito" { args.append("--incognito") }
+        if background { args.append("--open-in-background") }
         return args + urls.map(\.absoluteString)
     }
-    static func launch(app: AppInfo, profile: String, mode: String, urls: [URL]) throws {
+    static func workspaceArguments(appPath: String, browserArguments: [String], background: Bool) -> [String] {
+        (background ? ["-g", "-n"] : ["-n"]) + [appPath, "--args"] + browserArguments
+    }
+
+    static func launch(app: AppInfo, profile: String, mode: String, urls: [URL], background: Bool = false) throws {
         guard let executable = Bundle(path: app.path)?.executableURL else { throw OpenlyError("找不到浏览器可执行文件") }
         var temporary: URL?
         if mode == "temporary" {
             let url = FileManager.default.temporaryDirectory.appendingPathComponent("Openly-" + UUID().uuidString, isDirectory: true)
             try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700]); temporary = url
         }
-        let args = arguments(profile: profile, mode: mode, urls: urls, temporaryDirectory: temporary)
+        let args = arguments(profile: profile, mode: mode, urls: urls, temporaryDirectory: temporary, background: background)
         let process = Process()
         if temporary == nil {
             // Chromium 会把直接启动请求转给已运行的主进程，导致 --profile-directory 被忽略。
             // `open -n --args` 强制创建一个实例，让指定 Profile 真正参与启动。
             process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-            process.arguments = ["-n", app.path, "--args"] + args
+            process.arguments = workspaceArguments(appPath: app.path, browserArguments: args, background: background)
         } else {
             process.executableURL = executable
             process.arguments = args
@@ -209,6 +218,15 @@ struct BrowserBridgeOpenError: LocalizedError {
     }
     static func request(app: AppInfo, profile: String, extensionID: String, payload: [String: Any]) async throws -> Data {
         guard validExtensionID(extensionID) else { throw OpenlyError("请在「浏览器接管」中连接扩展") }
+        let action = payload["action"] as? String ?? "unknown"
+        let background = action == "list"
+        let start = Date()
+        var outcome = "interrupted"
+        OpenlyLog.browser.notice("Bridge request started appID=\(app.id, privacy: .public) profile=\(profile, privacy: .public) action=\(action, privacy: .public) background=\(background, privacy: .public)")
+        defer {
+            let milliseconds = Int(Date().timeIntervalSince(start) * 1000)
+            OpenlyLog.browser.notice("Bridge request ended appID=\(app.id, privacy: .public) profile=\(profile, privacy: .public) action=\(action, privacy: .public) outcome=\(outcome, privacy: .public) durationMs=\(milliseconds, privacy: .public)")
+        }
         let folder = StateFiles.root.appendingPathComponent("bridge")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let token = UUID().uuidString
@@ -218,21 +236,25 @@ struct BrowserBridgeOpenError: LocalizedError {
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: request.path)
         defer { try? FileManager.default.removeItem(at: request); try? FileManager.default.removeItem(at: result); try? FileManager.default.removeItem(at: folder.appendingPathComponent(token + ".claimed.json")) }
         let url = URL(string: "chrome-extension://\(extensionID)/bridge.html#\(token)")!
-        try BrowserService.launch(app: app, profile: profile, mode: "default", urls: [url])
+        try BrowserService.launch(app: app, profile: profile, mode: "default", urls: [url],
+                                  background: background)
         // 仅在主动请求期间等待，空闲时没有轮询或长连接。
         for _ in 0..<100 {
             try Task.checkCancellation()
             if let data = try? Data(contentsOf: result) {
                 if let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], let error = json["error"] as? String {
-                    if payload["action"] as? String == "open", let opened = json["opened"] as? Int, opened > 0 {
+                    outcome = "extension-error"
+                    if action == "open", let opened = json["opened"] as? Int, opened > 0 {
                         throw BrowserBridgeOpenError(message: error, opened: opened)
                     }
                     throw OpenlyError(error)
                 }
+                outcome = "reply"
                 return data
             }
             try await Task.sleep(for: .milliseconds(200))
         }
+        outcome = "timeout"
         throw OpenlyError("扩展未响应。请确认当前个人资料已安装扩展，并在「浏览器接管」中配置正确 ID。")
     }
 }

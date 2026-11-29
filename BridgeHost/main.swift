@@ -31,7 +31,8 @@ while let header = readExactly(4) {
         if action == "claim" {
             try FileManager.default.moveItem(at: requestURL, to: claimedURL)
             reply(request)
-        } else if action == "complete", let result = message["result"] as? [String: Any] {
+        } else if action == "complete", var result = message["result"] as? [String: Any] {
+            if request["action"] as? String == "list" { result["browserProcessID"] = getppid() }
             try JSONSerialization.data(withJSONObject: result).write(to: root.appendingPathComponent(token + ".result.json"), options: .atomic)
             try FileManager.default.removeItem(at: claimedURL)
             reply(["ok": true])

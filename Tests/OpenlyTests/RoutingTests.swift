@@ -80,11 +80,20 @@ import Foundation
         XCTAssertEqual(args.last, url.absoluteString)
         XCTAssertTrue(args.contains("--incognito"))
     }
+    func testBrowserWindowRefreshOpensInBackground() {
+        let url = URL(string: "chrome-extension://example/bridge.html")!
+        let background = BrowserService.arguments(profile: "Profile 1", mode: "default", urls: [url], background: true)
+        XCTAssertEqual(background, ["--profile-directory=Profile 1", "--open-in-background", url.absoluteString])
+        let args = BrowserService.workspaceArguments(appPath: "/Applications/Chrome.app", browserArguments: background, background: true)
+        XCTAssertEqual(Array(args.prefix(2)), ["-g", "-n"])
+        XCTAssertFalse(BrowserService.arguments(profile: "Default", mode: "default", urls: [url]).contains("--open-in-background"))
+    }
     func testBrowserProfileParserKeepsAllProfiles() throws {
-        let data = Data(#"{"profile":{"info_cache":{"Default":{"name":"个人"},"Profile 5":{"name":"工作"},"Profile 6":{"name":"深色"}}}}"#.utf8)
+        let data = Data(#"{"profile":{"info_cache":{"Default":{"name":"个人"},"Profile 5":{"name":"工作"},"Profile 6":{"name":"深色"}},"last_active_profiles":["Profile 5","obsolete"]}}"#.utf8)
         let result = BrowserService.parseProfiles(data: data)
         XCTAssertEqual(result.state, .available)
         XCTAssertEqual(result.profiles.map(\.id), ["Default", "Profile 5", "Profile 6"])
+        XCTAssertEqual(result.activeProfiles.map(\.id), ["Profile 5"])
     }
     @MainActor func testExtensionIDValidation() {
         XCTAssertTrue(BrowserBridge.validExtensionID(String(repeating: "a", count: 32)))
@@ -140,14 +149,26 @@ import Foundation
                                      scriptWindow: .init(id: 9, title: "Window", processID: 10))
         let fallback = RouteOption(id: "ax", section: "AX", title: "Window", mode: "browserAXWindow", windowToken: UUID())
 
-        XCTAssertEqual(RouterModel.prioritizedBrowserOptions([standard], automation: [], fallback: [fallback], canMatchIDs: false),
+        XCTAssertEqual(RouterModel.prioritizedBrowserOptions([standard], automation: [], fallback: [fallback], runningProcessIDs: [10, 11]),
                        [standard, fallback])
-        XCTAssertEqual(RouterModel.prioritizedBrowserOptions([standard], automation: [automation], fallback: [fallback], canMatchIDs: false),
+        XCTAssertEqual(RouterModel.prioritizedBrowserOptions([standard], automation: [automation], fallback: [fallback], runningProcessIDs: [10, 11]),
                        [standard, automation])
-        XCTAssertEqual(RouterModel.prioritizedBrowserOptions([standard, extensionWindow], automation: [automation], fallback: [fallback], canMatchIDs: true),
+        XCTAssertEqual(RouterModel.prioritizedBrowserOptions([standard, extensionWindow], automation: [automation], fallback: [fallback], runningProcessIDs: [10]),
                        [standard, extensionWindow])
-        XCTAssertEqual(RouterModel.prioritizedBrowserOptions([standard, extensionWindow], automation: [automation], fallback: [fallback], canMatchIDs: false),
+        XCTAssertEqual(RouterModel.prioritizedBrowserOptions([standard, extensionWindow], automation: [automation], fallback: [fallback], runningProcessIDs: [10, 11]),
                        [standard, extensionWindow, automation])
+    }
+
+    func testExtensionWindowIdentityMatchesOnlyWithinBrowserProcess() {
+        var extensionWindow = RouteOption(id: "extension", section: "Work", title: "Window", mode: "browserWindow", browserWindowID: 9)
+        extensionWindow.browserProcessID = 10
+        let same = RouteOption(id: "same", section: "Native", title: "Window", mode: "scriptBrowserWindow",
+                               scriptWindow: .init(id: 9, title: "Window", processID: 10))
+        let other = RouteOption(id: "other", section: "Native", title: "Window", mode: "scriptBrowserWindow",
+                                scriptWindow: .init(id: 9, title: "Window", processID: 11))
+        let shown = RouterModel.prioritizedBrowserOptions([extensionWindow], automation: [same, other],
+                                                          fallback: [], runningProcessIDs: [10, 11])
+        XCTAssertEqual(shown, [extensionWindow, other])
     }
 
     func testCorruptStateIsPreserved() throws {
@@ -260,6 +281,7 @@ func XCTAssertThrowsError<T>(_ expression: @autoclosure () throws -> T) { do { _
         try tests.testBrowserAutomationTargetsTheExactWindowAndPreservesURL()
         tests.testTemporaryBrowserArgumentsDoNotReusePersonalProfile()
         tests.testBrowserArgumentsKeepURLAsSingleArgument()
+        tests.testBrowserWindowRefreshOpensInBackground()
         try tests.testBrowserProfileParserKeepsAllProfiles()
         tests.testExtensionIDValidation()
         tests.testSelectedRoutesSurviveRegroupAndMerge()
@@ -271,6 +293,7 @@ func XCTAssertThrowsError<T>(_ expression: @autoclosure () throws -> T) { do { _
         try tests.testAppGridDefaultsToSupportedApps()
         tests.testBrowserCardsEnumerateProfilesWindowsAndGroups()
         tests.testBrowserWindowSourcesPreferExtensionThenAutomationThenAX()
-        print("PASS: 20 routing, recovery, import, isolation and queue checks")
+        tests.testExtensionWindowIdentityMatchesOnlyWithinBrowserProcess()
+        print("PASS: 22 routing, recovery, import, isolation and queue checks")
     }
 }

@@ -101,6 +101,16 @@ struct OpenlyMain {
         showChooser()
     }
 
+    func windowDidResignKey(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow, window === routeWindow,
+              let router, !router.busy, router.details.values.contains(where: \.loading) else { return }
+        Task {
+            try? await Task.sleep(for: .milliseconds(100))
+            let frontmost = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "unknown"
+            OpenlyLog.browser.notice("Chooser lost focus during window refresh frontmostAppID=\(frontmost, privacy: .public)")
+        }
+    }
+
     func windowDidBecomeKey(_ notification: Notification) {
         guard let window = notification.object as? NSWindow, window === routeWindow else { return }
         router?.refreshTargetsIfAccessibilityChanged()
