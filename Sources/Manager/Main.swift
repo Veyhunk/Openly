@@ -243,12 +243,44 @@ struct OpenlyMain {
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { closeWindowExitOverride ?? !residentBackground }
     func installMenus() {
-        let main = NSMenu(); let appMenu = NSMenu(); let appItem = NSMenuItem(); appItem.submenu = appMenu; main.addItem(appItem); appMenu.addItem(withTitle: "关于 Openly", action: #selector(about), keyEquivalent: "").target = self; appMenu.addItem(.separator()); appMenu.addItem(withTitle: "退出 Openly", action: #selector(quitOpenly), keyEquivalent: "q").target = self
-        let file = NSMenu(title: "文件"); let item = NSMenuItem(title: "文件", action: nil, keyEquivalent: ""); item.submenu = file; main.addItem(item); file.addItem(withTitle: "导出配置…", action: #selector(exportConfig), keyEquivalent: "S").target = self; file.addItem(withTitle: "导入配置…", action: #selector(importConfig), keyEquivalent: "O").target = self
+        let main = NSMenu()
+        let appMenu = NSMenu()
+        let appItem = NSMenuItem()
+        appItem.submenu = appMenu
+        main.addItem(appItem)
+        appMenu.addItem(withTitle: "关于 Openly", action: #selector(about), keyEquivalent: "").target = self
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "设置…", action: #selector(openPreferences), keyEquivalent: ",").target = self
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "退出 Openly", action: #selector(quitOpenly), keyEquivalent: "q").target = self
+
+        let file = NSMenu(title: "文件")
+        file.addItem(withTitle: "导出配置…", action: #selector(exportConfig), keyEquivalent: "S").target = self
+        file.addItem(withTitle: "导入配置…", action: #selector(importConfig), keyEquivalent: "O").target = self
         file.addItem(withTitle: "关闭窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
-        let edit = NSMenu(title: "编辑"); let editItem = NSMenuItem(title: "编辑", action: nil, keyEquivalent: ""); editItem.submenu = edit; main.addItem(editItem); for (title, action, key) in [("撤销", "undo:", "z"), ("剪切", "cut:", "x"), ("复制", "copy:", "c"), ("粘贴", "paste:", "v"), ("全选", "selectAll:", "a")] { edit.addItem(withTitle: title, action: Selector(action), keyEquivalent: key) }
+
+        let edit = NSMenu(title: "编辑")
+        for (title, action, key) in [("撤销", "undo:", "z"), ("剪切", "cut:", "x"), ("复制", "copy:", "c"), ("粘贴", "paste:", "v"), ("全选", "selectAll:", "a")] {
+            edit.addItem(withTitle: title, action: Selector(action), keyEquivalent: key)
+        }
         edit.addItem(withTitle: "查找…", action: #selector(find), keyEquivalent: "f").target = self
-        let view = NSMenu(title: "视图"); let vi = NSMenuItem(title: "视图", action: nil, keyEquivalent: ""); vi.submenu = view; main.addItem(vi); view.addItem(withTitle: "刷新", action: #selector(refresh), keyEquivalent: "r").target = self; view.addItem(withTitle: "偏好设置…", action: #selector(openPreferences), keyEquivalent: ",").target = self; NSApp.mainMenu = main
+
+        let view = NSMenu(title: "视图")
+        view.addItem(withTitle: "刷新", action: #selector(refresh), keyEquivalent: "r").target = self
+
+        let window = NSMenu(title: "窗口")
+        window.addItem(withTitle: "最小化", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        window.addItem(withTitle: "缩放", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+        window.addItem(.separator())
+        window.addItem(withTitle: "前置全部窗口", action: #selector(NSApplication.arrangeInFront(_:)), keyEquivalent: "").target = NSApp
+
+        for menu in [file, edit, view, window] {
+            let item = NSMenuItem(title: menu.title, action: nil, keyEquivalent: "")
+            item.submenu = menu
+            main.addItem(item)
+        }
+        NSApp.mainMenu = main
+        NSApp.windowsMenu = window
     }
     @objc func openFromStatusItem() { showManager() }
     @objc func quitOpenly() {
@@ -357,5 +389,12 @@ struct OpenlyMain {
     }
     @objc func exportConfig() { store?.exportConfig() }
     @objc func importConfig() { store?.importConfig() }
-    @objc func about() { NSApp.orderFrontStandardAboutPanel(options: [.applicationName: "Openly", .applicationVersion: AppVersion.display, .credits: NSAttributedString(string: "打开方式，一目了然")]) }
+    @objc func about() {
+        NSApp.orderFrontStandardAboutPanel(options: [
+            .applicationName: "Openly",
+            .applicationVersion: AppVersion.current,
+            .version: AppVersion.build,
+            .credits: NSAttributedString(string: "为文件和链接选择打开方式")
+        ])
+    }
 }

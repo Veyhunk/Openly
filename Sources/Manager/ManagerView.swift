@@ -24,6 +24,7 @@ struct ManagerView: View {
                 }
                 Section("工具") {
                     Label("检查文件", systemImage: "doc.text.magnifyingglass").tag("检查文件")
+                    Label("关于 Openly", systemImage: "info.circle").tag("关于 Openly")
                 }
             }
             .listStyle(.sidebar)
@@ -39,6 +40,7 @@ struct ManagerView: View {
                 case "脚本工具": ScriptPreferencesView()
                 case "权限设置": PermissionSettingsView(store: store)
                 case "检查文件": FileCheckView()
+                case "关于 Openly": AboutSettingsView()
                 default: OpeningPreferencesView()
                 }
                 if store.page == "后缀管理" {
@@ -81,6 +83,26 @@ struct ManagerView: View {
         .alert("操作未完成", isPresented: Binding(get: { store.error != nil }, set: { if !$0 { store.error = nil } })) {
             Button("好") { store.error = nil }
         } message: { Text(store.error ?? "") }
+    }
+}
+
+private struct AboutSettingsView: View {
+    var body: some View {
+        VStack(spacing: 10) {
+            Image(nsImage: NSApp.applicationIconImage)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 96, height: 96)
+                .accessibilityHidden(true)
+            Text("Openly")
+                .font(.largeTitle.weight(.semibold))
+            Text("版本 \(AppVersion.current)（构建 \(AppVersion.build)）")
+                .monospacedDigit()
+                .textSelection(.enabled)
+            Text("为文件和链接选择打开方式")
+                .foregroundStyle(.secondary)
+        }
+        .padding(28)
     }
 }
 
