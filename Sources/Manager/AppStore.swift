@@ -82,6 +82,15 @@ final class AppStore {
         guard stateReadable else { return }
         do { try StateFiles.write(state) } catch { self.error = error.localizedDescription }
     }
+    func connectBrowserExtension(_ browser: ExtensionBrowser, extensionID: String) throws {
+        guard stateReadable else { throw OpenlyError("本地配置无法读取") }
+        try BrowserBridge.install(appID: browser.rawValue, extensionID: extensionID)
+        var updated = state
+        updated.bridgeIDs[browser.rawValue] = extensionID
+        try StateFiles.write(updated)
+        state = updated
+    }
+
     func prepare(_ exts: [String], target: String) {
         restoring = false
         plan = RoutingRules.plan(exts, target: target, current: AssociationService.current)

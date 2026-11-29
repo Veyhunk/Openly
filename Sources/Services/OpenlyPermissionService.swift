@@ -37,7 +37,7 @@ enum OpenlyPermissionState: Equatable, Sendable {
 
 @MainActor
 enum OpenlyPermissionService {
-    static let chromiumIDs = ["com.google.Chrome", "com.microsoft.edgemac", "org.chromium.Chromium", "com.google.Chrome.forTesting"]
+    static let chromiumIDs = ExtensionBrowser.allCases.map(\.rawValue)
 
     static func state(for kind: OpenlyPermissionKind) -> OpenlyPermissionState {
         switch kind {

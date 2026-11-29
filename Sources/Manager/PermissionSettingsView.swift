@@ -2,6 +2,7 @@ import SwiftUI
 import AppKit
 
 struct PermissionSettingsView: View {
+    @Bindable var store: AppStore
     @NativeState private var refreshToken = 0
 
     var body: some View {
@@ -18,6 +19,7 @@ struct PermissionSettingsView: View {
                     PermissionRow(kind: kind, refreshToken: refreshToken)
                 }
                 browserAutomationPermissions.id(refreshToken)
+                BrowserExtensionDiagnosticsView(store: store)
                 Button("刷新检测") { refreshToken += 1 }
                     .buttonStyle(.borderedProminent)
             }

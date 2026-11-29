@@ -2,38 +2,14 @@ import AppKit
 import SwiftUI
 
 struct BrowserTakeoverPreferencesView: View {
-    private enum Browser: String, CaseIterable {
-        case chrome = "com.google.Chrome"
-        case edge = "com.microsoft.edgemac"
-        case chromium = "org.chromium.Chromium"
-        case chromeForTesting = "com.google.Chrome.forTesting"
-
-        var name: String {
-            switch self {
-            case .chrome: "Chrome"
-            case .edge: "Edge"
-            case .chromium: "Chromium"
-            case .chromeForTesting: "Chrome for Testing"
-            }
-        }
-
-        var extensionsPage: URL {
-            URL(string: self == .edge ? "edge://extensions/" : "chrome://extensions/")!
-        }
-    }
-
     @Bindable var store: AppStore
-    @NativeState private var browser = Browser.chrome
+    @NativeState private var browser = ExtensionBrowser.chrome
     @NativeState private var extensionID = ""
     @NativeState private var showInstallSteps = false
 
     private var normalizedID: String { extensionID.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var validID: Bool { BrowserBridge.validExtensionID(normalizedID) }
-    private var extensionFolder: URL? {
-        guard let folder = Bundle.main.resourceURL?.appendingPathComponent("BrowserExtension", isDirectory: true),
-              FileManager.default.fileExists(atPath: folder.appendingPathComponent("manifest.json").path) else { return nil }
-        return folder
-    }
+    private var extensionFolder: URL? { BrowserBridge.extensionFolder }
 
     var body: some View {
         Form {
@@ -51,7 +27,7 @@ struct BrowserTakeoverPreferencesView: View {
                 Text("浏览器扩展让 Openly 读取 (browser.name) 中已打开的窗口和标签组，并把链接送到你选定的位置。普通网页接管和默认打开方式无需安装扩展。")
                     .foregroundStyle(.secondary)
                 Picker("浏览器", selection: $browser) {
-                    ForEach(Browser.allCases, id: \.self) { Text($0.name).tag($0) }
+                    ForEach(ExtensionBrowser.allCases, id: \.self) { Text($0.name).tag($0) }
                 }
                 LabeledContent("连接状态", value: BrowserBridge.connectionHint(appID: browser.rawValue, extensionID: store.state.bridgeIDs[browser.rawValue]))
                 Button("安装扩展…", systemImage: "arrow.down.app") {
@@ -93,7 +69,7 @@ struct BrowserTakeoverPreferencesView: View {
         extensionID = store.state.bridgeIDs[browser.rawValue] ?? ""
     }
 
-    private func prepareInstallation(for browser: Browser) async {
+    private func prepareInstallation(for browser: ExtensionBrowser) async {
         guard let extensionFolder else {
             store.error = "找不到随 Openly 附带的扩展文件夹，请使用完整的 Openly.app。"
             return
@@ -115,9 +91,7 @@ struct BrowserTakeoverPreferencesView: View {
 
     private func connect() {
         do {
-            try BrowserBridge.install(appID: browser.rawValue, extensionID: normalizedID)
-            store.state.bridgeIDs[browser.rawValue] = normalizedID
-            store.persist()
+            try store.connectBrowserExtension(browser, extensionID: normalizedID)
         } catch {
             store.error = error.localizedDescription
         }

@@ -37,7 +37,7 @@ struct ManagerView: View {
                 case "浏览器接管": BrowserTakeoverPreferencesView(store: store)
                 case "后缀管理": SuffixSettingsView(store: store)
                 case "脚本工具": ScriptPreferencesView()
-                case "权限设置": PermissionSettingsView()
+                case "权限设置": PermissionSettingsView(store: store)
                 case "检查文件": FileCheckView()
                 default: OpeningPreferencesView()
                 }

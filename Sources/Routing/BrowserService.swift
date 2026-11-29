@@ -1,6 +1,26 @@
 import Foundation
 import AppKit
 
+enum ExtensionBrowser: String, CaseIterable, Sendable {
+    case chrome = "com.google.Chrome"
+    case edge = "com.microsoft.edgemac"
+    case chromium = "org.chromium.Chromium"
+    case chromeForTesting = "com.google.Chrome.forTesting"
+
+    var name: String {
+        switch self {
+        case .chrome: "Chrome"
+        case .edge: "Edge"
+        case .chromium: "Chromium"
+        case .chromeForTesting: "Chrome for Testing"
+        }
+    }
+
+    var extensionsPage: URL {
+        URL(string: self == .edge ? "edge://extensions/" : "chrome://extensions/")!
+    }
+}
+
 struct BrowserProfile: Identifiable, Sendable {
     let id: String
     let name: String
@@ -40,7 +60,7 @@ struct BrowserProfileReadResult: Sendable {
 }
 
 enum BrowserService {
-    static func isChromium(_ id: String) -> Bool { ["com.google.Chrome", "com.microsoft.edgemac", "org.chromium.Chromium", "com.google.Chrome.forTesting"].contains(id) }
+    static func isChromium(_ id: String) -> Bool { ExtensionBrowser(rawValue: id) != nil }
     static func dataRoot(_ id: String) -> URL {
         let sub = id == "com.microsoft.edgemac" ? "Microsoft Edge" : id == "org.chromium.Chromium" ? "Chromium" : id == "com.google.Chrome.forTesting" ? "Google/Chrome for Testing" : "Google/Chrome"
         return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/" + sub)
@@ -108,6 +128,12 @@ enum BrowserService {
 }
 
 @MainActor enum BrowserBridge {
+    static var extensionFolder: URL? {
+        guard let folder = Bundle.main.resourceURL?.appendingPathComponent("BrowserExtension", isDirectory: true),
+              FileManager.default.fileExists(atPath: folder.appendingPathComponent("manifest.json").path) else { return nil }
+        return folder
+    }
+
     static func validExtensionID(_ id: String) -> Bool { id.count == 32 && id.allSatisfy { ("a"..."p").contains(String($0)) } }
     static func hostManifestURL(_ appID: String) -> URL {
         BrowserService.dataRoot(appID).appendingPathComponent("NativeMessagingHosts/com.openly.bridge.json")
