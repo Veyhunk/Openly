@@ -24,6 +24,12 @@ private struct MovingItem: Identifiable {
     let id: URL
 }
 
+private struct ItemDetail: Identifiable {
+    enum Action { case path, count }
+    let id: URL
+    let action: Action
+}
+
 struct RouteView: View {
     @Bindable var model: RouterModel
     @NativeFocus private var focus: RouteFocus?
@@ -35,6 +41,8 @@ struct RouteView: View {
     @NativeState private var browserWindowAppID = ""
     @NativeState private var width: CGFloat = 560
     @NativeState private var moving: MovingItem?
+    @NativeState private var itemDetail: ItemDetail?
+    @NativeState private var countDraft = ""
     @NativeState private var drag: RouteDrag?
     @NativeState private var dragLocation: CGPoint?
     @NativeState private var dropFrames: [DropSlot: CGRect] = [:]
@@ -102,6 +110,7 @@ struct RouteView: View {
             else if showSearch { showSearch = false; model.search = ""; focusInitial() }
             else { model.onCancel?() }
         }
+        .sheet(item: $itemDetail) { itemDetailSheet($0).focusEffectDisabled() }
         .sheet(item: $moving) { moveSheet($0.id).focusEffectDisabled() }
         .sheet(isPresented: $model.showCommandEditor) { commandEditor.focusEffectDisabled() }
     }
@@ -109,16 +118,21 @@ struct RouteView: View {
     private var header: some View {
         HStack(spacing: 8) {
             if model.isSingle, let item = model.items.first {
-                if item.isFileURL {
-                    locateButton(item)
-                    Text(item.deletingLastPathComponent().path + "/")
-                        .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                        .help(item.path)
-                    Text(item.lastPathComponent).fontWeight(.semibold)
-                        .lineLimit(1).layoutPriority(1).help(item.path)
-                } else {
-                    Text(item.absoluteString).lineLimit(1).truncationMode(.middle).help(item.absoluteString)
+                HStack(spacing: 8) {
+                    if item.isFileURL {
+                        locateButton(item)
+                        Text(item.deletingLastPathComponent().path + "/")
+                            .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                            .help(model.originalLocation(for: item))
+                        Text(item.lastPathComponent).fontWeight(.semibold)
+                            .lineLimit(1).layoutPriority(1).help(model.originalLocation(for: item))
+                    } else {
+                        Text(item.absoluteString).lineLimit(1).truncationMode(.middle)
+                            .help(model.originalLocation(for: item))
+                    }
+                    countBadge(for: item)
                 }
+                .contextMenu { itemMenu(item) }
             } else {
                 Text("\(model.items.count) 个项目").font(.headline)
             }
@@ -226,19 +240,90 @@ struct RouteView: View {
                     .lineLimit(1).truncationMode(.middle)
                     .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }
-            .buttonStyle(.plain).help(item.isFileURL ? item.path : item.absoluteString)
+            .buttonStyle(.plain).help(model.originalLocation(for: item))
             .focusable().focused($focus, equals: .item(item))
             .onKeyPress(keys: [.delete, .deleteForward]) { _ in model.remove([item]); return .handled }
+            countBadge(for: item)
             itemActions(item).opacity(actionsVisible ? 1 : 0).allowsHitTesting(actionsVisible)
             if let group { destinationIcon(group, size: 18) }
         }
         .padding(.horizontal, 5).frame(minHeight: 42)
         .background(model.selectedURL == item ? Color.accentColor.opacity(0.15)
                     : hoveredItem == item ? Color.secondary.opacity(0.09) : .clear, in: RoundedRectangle(cornerRadius: 7))
+        .contextMenu { itemMenu(item) }
         .onHover { hovering in
             if hovering { hoveredItem = item }
             else if hoveredItem == item { hoveredItem = nil }
         }
+    }
+
+    @ViewBuilder private func countBadge(for item: URL) -> some View {
+        let count = model.openingCount(for: item)
+        if count > 1 {
+            Button("×\(count)") { editCount(for: item) }
+                .monospacedDigit()
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .fixedSize()
+                .help("修改打开次数")
+                .accessibilityLabel("打开 \(count) 次，修改次数")
+                .disabled(model.busy)
+        }
+    }
+
+    @ViewBuilder private func itemMenu(_ item: URL) -> some View {
+        Button("查看原路径…") { itemDetail = ItemDetail(id: item, action: .path) }
+        if item.isFileURL {
+            Button("在 Finder 中定位") { NSWorkspace.shared.activateFileViewerSelecting([item]) }
+        }
+        Button("修改打开次数…") { editCount(for: item) }.disabled(model.busy)
+        Divider()
+        Button("移除", role: .destructive) { model.remove([item]) }.disabled(model.busy)
+    }
+
+    private func editCount(for item: URL) {
+        countDraft = String(model.openingCount(for: item))
+        itemDetail = ItemDetail(id: item, action: .count)
+    }
+
+    private func itemDetailSheet(_ detail: ItemDetail) -> some View {
+        let item = detail.id
+        let requestedCount = Int(countDraft.trimmingCharacters(in: .whitespacesAndNewlines))
+        return VStack(alignment: .leading, spacing: 12) {
+            switch detail.action {
+            case .path:
+                Text(item.isFileURL ? "原路径" : "原链接").font(.headline)
+                ScrollView {
+                    Text(model.originalLocation(for: item)).textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }.frame(maxHeight: 140)
+                HStack {
+                    Spacer()
+                    Button("完成") { itemDetail = nil }.keyboardShortcut(.defaultAction)
+                }
+            case .count:
+                Text("修改打开次数").font(.headline)
+                Text(item.isFileURL ? item.lastPathComponent : item.absoluteString)
+                    .foregroundStyle(.secondary).lineLimit(2).truncationMode(.middle)
+                TextField("打开次数", text: $countDraft).textFieldStyle(.roundedBorder)
+                if let requestedCount, requestedCount > 0 {
+                    Text("设为 1 时隐藏次数。").font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Text("请输入大于 0 的整数。").font(.caption).foregroundStyle(.secondary)
+                }
+                HStack {
+                    Spacer()
+                    Button("取消") { itemDetail = nil }.keyboardShortcut(.cancelAction)
+                    Button("保存") {
+                        guard let requestedCount, requestedCount > 0 else { return }
+                        model.setOpeningCount(requestedCount, for: item)
+                        itemDetail = nil
+                    }.keyboardShortcut(.defaultAction).disabled((requestedCount ?? 0) < 1)
+                }
+            }
+        }
+        .padding(18)
+        .frame(width: 380)
     }
 
     @ViewBuilder private func itemActions(_ item: URL) -> some View {
@@ -599,10 +684,10 @@ struct RouteView: View {
             Spacer()
             Button("打开选中") { model.submit(.item) }.disabled(!model.canSubmit(.item))
             if model.queue.grouped {
-                Button("打开本组 ×\(model.activeGroup?.urls.count ?? 0)") { model.submit(.group) }
+                Button("打开本组 ×\(model.openingCount(for: model.activeGroup?.urls ?? []))") { model.submit(.group) }
                     .buttonStyle(.borderedProminent).disabled(!model.canSubmit(.group))
             }
-            Button("全部打开 ×\(model.items.count)") { model.submit(.all) }.disabled(!model.canSubmit(.all))
+            Button("全部打开 ×\(model.openingCount(for: model.items))") { model.submit(.all) }.disabled(!model.canSubmit(.all))
         }
     }
 

@@ -47,6 +47,21 @@ struct OpenQueue {
     private(set) var groups: [PendingOpenGroup] = []
     private(set) var grouped: Bool
     private var ordinals: [OpenGroupType: Int] = [:]
+    private var requests: [URL: Request] = [:]
+
+    private struct Request {
+        let original: URL
+        var count = 1
+    }
+
+    func count(for url: URL) -> Int { requests[url]?.count ?? 0 }
+
+    func original(for url: URL) -> URL { requests[url]?.original ?? url }
+
+    mutating func setCount(_ count: Int, for url: URL) {
+        guard count > 0 else { return }
+        requests[url]?.count = count
+    }
 
     init(grouped: Bool) {
         self.grouped = grouped
@@ -61,11 +76,14 @@ struct OpenQueue {
     }
 
     mutating func append(_ urls: [URL]) {
-        var known = Set(groups.flatMap(\.urls))
         for raw in urls {
             let url = raw.isFileURL ? raw.standardizedFileURL : raw
-            guard url.isFileURL || ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
-                  known.insert(url).inserted else { continue }
+            guard url.isFileURL || ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { continue }
+            if let current = requests[url] {
+                if current.count < Int.max { requests[url]?.count += 1 }
+                continue
+            }
+            requests[url] = Request(original: raw)
             let type = OpenGroupType(url)
             if grouped, let index = groups.firstIndex(where: { $0.type == type && $0.destination == nil }) {
                 groups[index].urls.append(url)
@@ -141,7 +159,19 @@ struct OpenQueue {
         groups.remove(at: source)
     }
 
+    mutating func complete(_ completed: [URL: Int]) {
+        var finished = Set<URL>()
+        for (url, count) in completed where count > 0 {
+            guard let request = requests[url] else { continue }
+            if count >= request.count { finished.insert(url) }
+            else { requests[url]?.count -= count }
+        }
+        remove(finished)
+    }
+
     mutating func remove(_ urls: Set<URL>) {
+        guard !urls.isEmpty else { return }
+        for url in urls { requests.removeValue(forKey: url) }
         for index in groups.indices { groups[index].urls.removeAll { urls.contains($0) } }
         groups.removeAll { $0.urls.isEmpty }
     }

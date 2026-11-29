@@ -70,12 +70,33 @@ final class RouterModel {
         let type: OpenGroupType
         let urls: [URL]
         let destination: OpenDestination?
+        var counts: [URL: Int] = [:]
     }
 
     var groups: [PendingOpenGroup] { queue.orderedGroups }
     var activeGroup: PendingOpenGroup? { groups.first { $0.id == activeGroupID } }
     var items: [URL] { groups.flatMap(\.urls) }
     var isSingle: Bool { items.count == 1 }
+
+    func openingCount(for item: URL) -> Int { queue.count(for: item) }
+
+    func openingCount(for items: [URL]) -> Int {
+        items.reduce(0) { sum, item in
+            let (total, overflow) = sum.addingReportingOverflow(openingCount(for: item))
+            return overflow ? Int.max : total
+        }
+    }
+
+    func originalLocation(for item: URL) -> String {
+        let original = queue.original(for: item)
+        return original.isFileURL ? original.path : original.absoluteString
+    }
+
+    func setOpeningCount(_ count: Int, for item: URL) {
+        guard !busy, !showCommandEditor else { return }
+        queue.setCount(count, for: item)
+        detailedQueue?.setCount(count, for: item)
+    }
     var candidates: [AppInfo] {
         guard let group = activeGroup else { return [] }
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -324,15 +345,16 @@ final class RouterModel {
 
     func remove(_ urls: [URL]) {
         guard !busy else { return }
-        removeCompleted(Set(urls))
+        updateAfterRemoval {
+            queue.remove(Set(urls))
+            detailedQueue?.remove(Set(urls))
+        }
         if items.isEmpty { onDismiss?() }
     }
 
-    private func removeCompleted(_ urls: Set<URL>) {
-        guard !urls.isEmpty else { return }
+    private func updateAfterRemoval(_ remove: () -> Void) {
         let previous = groups.firstIndex { $0.id == activeGroupID } ?? 0
-        queue.remove(urls)
-        detailedQueue?.remove(urls)
+        remove()
         onItemsChanged?(items.count)
         if activeGroup == nil {
             activate(groups.isEmpty ? nil : groups[min(previous, groups.count - 1)].id)
@@ -582,7 +604,11 @@ final class RouterModel {
 
     func submit(_ scope: OpenScope) {
         guard !busy, !showCommandEditor else { return }
-        let jobs = jobs(for: scope)
+        let jobs = jobs(for: scope).map { job in
+            var job = job
+            job.counts = Dictionary(uniqueKeysWithValues: job.urls.map { ($0, openingCount(for: $0)) })
+            return job
+        }
         guard !jobs.isEmpty else { return }
         if settings.editArguments {
             let edits = jobs.flatMap { job -> [ScriptArgumentEdit] in
@@ -615,19 +641,40 @@ final class RouterModel {
         error = nil
         Task {
             onWillOpen?()
-            var completed = Set<URL>()
+            var completed: [URL: Int] = [:]
             var failures: [String] = []
             var recorded = Set<String>()
             for job in jobs {
-                let result = await perform(job, overrides: overrides)
-                completed.formUnion(result.opened)
-                failures += result.errors
-                if !result.opened.isEmpty, let destination = job.destination {
-                    recordOpening(destination, type: job.type, seen: &recorded)
+                var remaining = job.counts
+                while !remaining.isEmpty {
+                    // Each handoff contains distinct URLs. Apps can deduplicate identical URLs in one handoff.
+                    let batch = job.urls.filter { remaining[$0, default: 0] > 0 }
+                    guard !batch.isEmpty else { break }
+                    let result = await perform(OpenJob(type: job.type, urls: batch, destination: job.destination),
+                                               overrides: overrides)
+                    let opened = Set(result.opened)
+                    failures += result.errors
+                    if !opened.isEmpty, let destination = job.destination {
+                        recordOpening(destination, type: job.type, seen: &recorded)
+                    }
+                    for url in batch {
+                        if opened.contains(url) {
+                            completed[url, default: 0] += 1
+                            if remaining[url, default: 0] > 1 {
+                                remaining[url, default: 0] -= 1
+                                continue
+                            }
+                        }
+                        remaining.removeValue(forKey: url)
+                    }
+                    await Task.yield()
                 }
             }
             if !recorded.isEmpty { OpenlyPreferences.openingHistory = history }
-            removeCompleted(completed)
+            updateAfterRemoval {
+                queue.complete(completed)
+                detailedQueue?.complete(completed)
+            }
             busy = false
             if !failures.isEmpty { error = failures.joined(separator: "\n") }
             if items.isEmpty { onDismiss?() } else { onResume?() }

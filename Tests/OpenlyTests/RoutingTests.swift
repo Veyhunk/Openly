@@ -176,6 +176,24 @@ import Foundation
         XCTAssertThrowsError(try ScriptTool.invocation("{item}", urls: [file, link]))
     }
 
+    func testRepeatedRequestsRetainOneRowAndConsumeOnlyCompletedCounts() {
+        let original = URL(fileURLWithPath: "/tmp/demo/../repeat.pdf")
+        let normalized = original.standardizedFileURL
+        var queue = OpenQueue(grouped: true)
+        queue.append([original, normalized])
+        XCTAssertEqual(queue.groups[0].urls, [normalized])
+        XCTAssertEqual(queue.original(for: normalized), original)
+        XCTAssertEqual(queue.count(for: normalized), 2)
+        queue.setCount(3, for: normalized)
+        queue.changeGrouping(false)
+        queue.append([normalized])
+        queue.complete([normalized: 2])
+        XCTAssertEqual(queue.count(for: normalized), 2)
+        queue.complete([normalized: 2])
+        XCTAssertTrue(queue.groups.isEmpty)
+        XCTAssertEqual(queue.count(for: normalized), 0)
+    }
+
     func testQueueNeverChangesConfirmedRequest() {
         let first = URL(fileURLWithPath: "/tmp/first.txt")
         let second = URL(fileURLWithPath: "/tmp/second.txt")
@@ -213,9 +231,10 @@ func XCTAssertThrowsError<T>(_ expression: @autoclosure () throws -> T) { do { _
         tests.testSelectedRoutesSurviveRegroupAndMerge()
         try tests.testScriptArgumentsArePassedAsSeparateTokens()
         tests.testQueueNeverChangesConfirmedRequest()
+        tests.testRepeatedRequestsRetainOneRowAndConsumeOnlyCompletedCounts()
         try tests.testCorruptStateIsPreserved()
         try tests.testAppGridDefaultsToSupportedApps()
         tests.testBrowserCardsEnumerateProfilesWindowsAndGroups()
-        print("PASS: 17 routing, recovery, import, isolation and queue checks")
+        print("PASS: 18 routing, recovery, import, isolation and queue checks")
     }
 }
