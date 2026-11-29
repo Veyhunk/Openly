@@ -16,12 +16,12 @@ enum OpeningLayout: String, CaseIterable, Codable, Identifiable {
 }
 
 struct RoutingPreferences: Codable, Equatable {
-    var autoGroup = true
-    var createGroupOnDrop = false
+    var autoGroup = false
+    var createGroupOnDrop = true
     var order = OpeningOrder.recent
     var rememberCustom = true
-    var editArguments = false
-    var layout = OpeningLayout.horizontal
+    var editArguments = true
+    var layout = OpeningLayout.vertical
     var tools: [ScriptTool] = []
 }
 

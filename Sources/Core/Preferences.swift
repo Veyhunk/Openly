@@ -37,7 +37,7 @@ enum OpenlyPreferences {
         set { defaults.set(max(0, newValue), forKey: "Openly.lightweightDelaySeconds"); notify() }
     }
     static var advancedRoutingMode: Bool {
-        get { value("Openly.advancedRoutingMode", default: false) }
+        get { value("Openly.advancedRoutingMode", default: true) }
         set { defaults.set(newValue, forKey: "Openly.advancedRoutingMode"); notify() }
     }
     static var takeoverEnabled: Bool {
@@ -67,7 +67,7 @@ enum OpenlyPreferences {
         }
     }
     static var closeWindowBehavior: String {
-        get { defaults.string(forKey: "Openly.closeWindowBehavior") ?? "ask" }
+        get { defaults.string(forKey: "Openly.closeWindowBehavior") ?? "keep" }
         set { defaults.set(newValue, forKey: "Openly.closeWindowBehavior"); notify() }
     }
     static func value(_ key: String, default fallback: Bool) -> Bool {
