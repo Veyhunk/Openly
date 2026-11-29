@@ -799,6 +799,22 @@ final class RouterModel {
             if BrowserService.isChromium(app.id) && job.type == .web { OpenlyPreferences.lastBrowserAppID = app.id }
             return (job.items, [])
         } catch let error as BrowserBridgeOpenError {
+            let option = destination.option
+            if error.opened == 0, job.items.allSatisfy({ $0.url.isFileURL }),
+               let option, option.groupID == nil, let windowID = option.browserWindowID.flatMap(Int32.init(exactly:)),
+               let processID = option.browserProcessID {
+                let window = ScriptBrowserWindow(id: windowID, title: option.title, processID: processID)
+                if BrowserAutomation.mayOpen(window, appID: app.id) {
+                    var opened: [OpenRequest] = []
+                    for item in job.items {
+                        do {
+                            try BrowserAutomation.open(item.url, in: window, appID: app.id)
+                            opened.append(item)
+                        } catch { return (opened, [app.name + "：" + error.localizedDescription]) }
+                    }
+                    return (opened, [])
+                }
+            }
             return (Array(job.items.prefix(error.opened)), [app.name + "：" + error.localizedDescription])
         } catch { return ([], [app.name + "：" + error.localizedDescription]) }
     }

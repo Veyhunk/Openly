@@ -19,10 +19,13 @@ async function run(request, overrides = {}, token = '12345678-1234-1234-1234-123
   assert.equal(list.result.windows.length,1); assert.equal(list.result.windows[0].title,'Work'); assert.equal(list.result.windows[0].count,1); assert.equal(list.closed[0],99);
   const open = await run({action:'open',windowId:1,groupId:4,urls:['https://example.com']});
   assert.equal(open.result.ok,true); assert.equal(open.created[0].windowId,1);
+  const local = await run({action:'open',windowId:1,groupId:4,urls:['file:///tmp/report%20draft.html']});
+  assert.equal(local.result.ok,true); assert.equal(local.created[0].url,'file:///tmp/report%20draft.html');
+  assert.equal(local.created[0].windowId,1);
   const stale = await run({action:'open',windowId:1,groupId:4,urls:['https://example.com']},{tabGroups:{get:async()=>({windowId:2})}});
   assert.equal(stale.created.length,0); assert.match(stale.result.error,/已移动/);
-  const partial = await run({action:'open',windowId:1,urls:['https://example.com','file:///tmp/test']});
+  const partial = await run({action:'open',windowId:1,urls:['https://example.com','file://remote.example/tmp/test']});
   assert.equal(partial.result.opened,1); assert.match(partial.result.error,/已提交 1/);
   const invalid = await run({action:'list'},{},'bad'); assert.equal(invalid.sent.length,0);
-  console.log('PASS: 5 extension scenarios (list, group routing, stale target, partial failure, invalid token)');
+  console.log('PASS: 6 extension scenarios (list, group routing, local file, stale target, partial failure, invalid token)');
 })().catch(e=>{console.error(e);process.exit(1)});

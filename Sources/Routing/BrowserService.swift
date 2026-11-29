@@ -244,7 +244,7 @@ struct BrowserBridgeOpenError: LocalizedError {
             if let data = try? Data(contentsOf: result) {
                 if let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], let error = json["error"] as? String {
                     outcome = "extension-error"
-                    if action == "open", let opened = json["opened"] as? Int, opened > 0 {
+                    if action == "open", let opened = json["opened"] as? Int, opened >= 0 {
                         throw BrowserBridgeOpenError(message: error, opened: opened)
                     }
                     throw OpenlyError(error)

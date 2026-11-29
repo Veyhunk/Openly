@@ -30,7 +30,9 @@
       const opened = [];
       try {
         for (const url of request.urls) {
-          if (!/^https?:\/\//i.test(url)) throw new Error('高级浏览器路由支持 HTTP/HTTPS 链接');
+          if (!/^https?:\/\//i.test(url) && !/^file:\/\/\/(?!\/)/i.test(url)) {
+            throw new Error('高级浏览器路由仅支持 HTTP/HTTPS 链接和本地文件');
+          }
           const tab = await chrome.tabs.create({ windowId: window.id, url, active: true });
           opened.push(tab.id);
           if (request.groupId != null) await chrome.tabs.group({ tabIds: [tab.id], groupId: request.groupId });

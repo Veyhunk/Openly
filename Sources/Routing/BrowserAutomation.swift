@@ -30,6 +30,11 @@ enum BrowserAutomation {
         return permission(forProcess: running.processIdentifier, request: request)
     }
 
+    static func mayOpen(_ target: ScriptBrowserWindow, appID: String) -> Bool {
+        runningProcesses(appID).contains { $0.processIdentifier == target.processID }
+            && permission(forProcess: target.processID) == noErr
+    }
+
     private static func permission(forProcess pid: pid_t, request: Bool = false) -> OSStatus {
         let target = Descriptor(processIdentifier: pid)
         return AEDeterminePermissionToAutomateTarget(target.aeDesc, AEEventClass(kAECoreSuite), AEEventID(kAEGetData), request)
@@ -47,8 +52,8 @@ enum BrowserAutomation {
                 let ids = try get(property(pID, of: all), from: pid)
                 for index in 1..<(ids.numberOfItems + 1) {
                     guard let identifier = ids.atIndex(index),
-                          let id = identifier.coerce(toDescriptorType: typeSInt32)?.int32Value else { continue }
-                    let title = try? get(property(pName, of: window(id)), from: pid).stringValue?
+                          let id = identifier.stringValue.flatMap(Int32.init) ?? identifier.coerce(toDescriptorType: typeSInt32)?.int32Value else { continue }
+                    let title = try? get(property(pName, of: window(id, appID: appID)), from: pid).stringValue?
                         .trimmingCharacters(in: .whitespacesAndNewlines)
                     if let title, !title.isEmpty { windows.append(.init(id: id, title: title, processID: pid)) }
                 }
@@ -69,7 +74,7 @@ enum BrowserAutomation {
             throw OpenlyError("该地址无法在浏览器窗口中打开")
         }
         let reply = try send(makeTabEvent(url, in: target, appID: appID))
-        let container = window(target.id)
+        let container = window(target.id, appID: appID)
         if appID == safariID {
             if let tab = reply.paramDescriptor(forKeyword: AEKeyword(keyDirectObject)) {
                 try? set(property(code("cTab"), of: container), to: tab, in: target.processID)
@@ -90,7 +95,7 @@ enum BrowserAutomation {
         let tabClass = code(appID == safariID ? "bTab" : "CrTb")
         let addressProperty = code(appID == safariID ? "pURL" : "URL ")
         let location = Descriptor.record()
-        location.setDescriptor(window(target.id), forKeyword: AEKeyword(keyAEObject))
+        location.setDescriptor(window(target.id, appID: appID), forKeyword: AEKeyword(keyAEObject))
         location.setDescriptor(Descriptor(enumCode: kAEEnd), forKeyword: AEKeyword(keyAEPosition))
         let properties = Descriptor.record()
         properties.setDescriptor(Descriptor(string: url.absoluteString), forKeyword: addressProperty)
@@ -101,8 +106,9 @@ enum BrowserAutomation {
         return event
     }
 
-    private static func window(_ id: Int32) -> Descriptor {
-        specifier(type: cWindow, form: OSType(formUniqueID), key: Descriptor(int32: id), container: .null())
+    private static func window(_ id: Int32, appID: String) -> Descriptor {
+        let key = appID == safariID ? Descriptor(int32: id) : Descriptor(string: String(id))
+        return specifier(type: cWindow, form: OSType(formUniqueID), key: key, container: .null())
     }
 
     private static func property(_ id: OSType, of container: Descriptor) -> Descriptor {

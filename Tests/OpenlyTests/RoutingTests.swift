@@ -61,7 +61,14 @@ import Foundation
             XCTAssertEqual(location?.descriptorType, typeInsertionLoc)
             let window = location?.forKeyword(AEKeyword(keyAEObject))
             XCTAssertEqual(window?.descriptorType, typeObjectSpecifier)
-            XCTAssertEqual(window?.forKeyword(AEKeyword(keyAEKeyData))?.int32Value, target.id)
+            let identifier = window?.forKeyword(AEKeyword(keyAEKeyData))
+            if id == BrowserAutomation.safariID {
+                XCTAssertEqual(identifier?.descriptorType, typeSInt32)
+                XCTAssertEqual(identifier?.int32Value, target.id)
+            } else {
+                XCTAssertEqual(identifier?.descriptorType, typeUnicodeText)
+                XCTAssertEqual(identifier?.stringValue, String(target.id))
+            }
             XCTAssertEqual(event.attributeDescriptor(forKeyword: AEKeyword(keyAddressAttr)),
                            NSAppleEventDescriptor(processIdentifier: target.processID))
         }
