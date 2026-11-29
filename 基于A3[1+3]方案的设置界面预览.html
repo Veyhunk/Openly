@@ -1,0 +1,378 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Openly 设置界面预览</title>
+<style>
+:root{color-scheme:light;font:14px/1.45 -apple-system,BlinkMacSystemFont,"PingFang SC",system-ui,sans-serif;--page:#edf1f6;--frame:#f6f7fa;--surface:#fff;--subtle:#f2f4f8;--line:#202b4324;--ink:#1d2432;--muted:#586476;--accent:#2458bb;--tint:#dce8fd;--shadow:#22375226}
+:root[data-theme=dark]{color-scheme:dark;--page:#171c27;--frame:#212735;--surface:#292f3e;--subtle:#313849;--line:#d5dff633;--ink:#f4f6fa;--muted:#c1c9d8;--accent:#9dbfff;--tint:#384e75;--shadow:#0005}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink)}
+main{max-width:940px;margin:auto;padding:34px 22px}
+h1,h2,h3,p{margin:0}
+h1{font-size:29px;letter-spacing:-.035em}
+h2{font-size:20px}
+h3{font-size:13px;margin:0 0 6px}
+p,small{color:var(--muted)}
+a{color:var(--accent)}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+button:disabled{cursor:default}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+[hidden]{display:none!important}
+.demo-header,.toolbar,.heading,.row,.actions{display:flex;align-items:center;gap:9px}
+.demo-header{justify-content:space-between;margin-bottom:13px}
+.demo-header p{font-size:13px}
+.window{display:grid;grid-template-columns:136px minmax(0,1fr);background:var(--frame);border:1px solid var(--line);border-radius:14px;box-shadow:0 14px 42px var(--shadow);overflow:hidden}
+.window-title{text-align:left;font-weight:650;padding:9px 13px;border-bottom:1px solid var(--line);grid-column:1/-1}
+.toolbar{flex-direction:column;align-items:stretch;justify-content:start;gap:4px;padding:10px 8px;border-right:1px solid var(--line)}
+.tab{display:flex;align-items:center;gap:8px;text-align:left;padding:7px 9px;border:0;border-radius:7px;background:transparent;color:var(--muted);font-size:13px}
+.tab b{font-size:16px;line-height:1;width:18px;text-align:center}
+.tab[aria-selected=true]{background:var(--tint);color:var(--accent);font-weight:650}
+.pane{padding:18px 22px 22px}
+.heading{justify-content:space-between;margin-bottom:12px}
+.section+.section{margin-top:14px}
+.settings{border:1px solid var(--line);border-radius:9px;background:var(--surface);overflow:hidden}
+.row{min-height:47px;padding:7px 10px;justify-content:space-between}
+.row+.row{border-top:1px solid var(--line)}
+.row>div{min-width:0}
+.row strong{font-size:13px;font-weight:650;display:block}
+.row small{display:block;font-size:12px;margin-top:1px}
+.button,select,input[type=text]{border:1px solid var(--line);border-radius:6px;background:var(--surface);padding:4px 8px;min-height:28px}
+.button:hover{background:var(--subtle)}
+.switch{position:relative;display:inline-flex;flex:none}
+.switch input{position:absolute;opacity:0}
+.switch span{width:31px;height:18px;border:1px solid var(--line);border-radius:10px;background:var(--subtle)}
+.switch span::after{content:"";display:block;margin:1px;width:14px;height:14px;border-radius:100%;background:#fff;box-shadow:0 1px 2px #0004}
+.switch input:checked+span{background:var(--accent)}
+.switch input:checked+span::after{transform:translateX(13px)}
+.switch input:focus-visible+span{outline:2px solid var(--accent);outline-offset:2px}
+.switch input:disabled+span,.row:has(select:disabled){opacity:.5}
+.preview{border:1px solid var(--line);border-radius:9px;background:var(--subtle);padding:9px 10px}
+.preview p{font-size:12px}
+.preview-row{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
+.chip{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--line);border-radius:6px;background:var(--surface);padding:4px 7px;font-size:12px}
+.chip b{font-weight:650}
+.chip small{font-size:11px}
+.chip.new{border:1px dashed var(--accent);color:var(--accent)}
+.lab{position:relative;min-height:88px;border:1px dashed var(--line);border-radius:7px;background:var(--surface);padding:8px}
+.drag-item{display:inline-block;cursor:grab;touch-action:none;user-select:none}
+.drag-hint{margin-top:5px}
+.badge{width:max-content;padding:3px 8px;border-radius:12px;background:var(--tint);color:var(--accent);font-size:12px}
+.command-lines{display:grid;gap:6px;margin:7px 0}
+.command-line{display:grid;grid-template-columns:minmax(110px,1fr) minmax(140px,1fr);gap:6px;align-items:center}
+.command-line input,.mono{font:12px ui-monospace,monospace}
+.command-line input{width:100%}
+.tool-form{display:grid;gap:7px;padding:8px 10px;border-top:1px solid var(--line)}
+.tool-form label{display:grid;gap:2px;font-size:12px}
+summary.row{display:list-item;list-style-position:inside;min-height:32px;cursor:pointer}
+#note{min-height:22px;font-size:13px;margin-top:8px}
+footer{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;font-size:13px;margin-top:13px}
+@media(max-width:540px){main{padding:20px 10px}.window{grid-template-columns:78px minmax(0,1fr)}.pane{padding:13px 8px}.tab{padding:6px 4px;gap:3px}.row select{max-width:108px}.command-line{grid-template-columns:1fr}.heading{align-items:start}}
+html[data-embedded] body{background:transparent}
+html[data-embedded] main{padding:0;max-width:none}
+html[data-embedded] .window{box-shadow:none}
+html[data-embedded] .demo-header,html[data-embedded] footer,html[data-embedded] .lab-section{display:none}
+</style>
+</head>
+<body>
+<main>
+  <header class="demo-header">
+    <div><h1>Openly 设置预览</h1><p>可试用设置和示例数据。更改保存在此浏览器。</p></div>
+    <button class="button" id="theme">深色</button>
+  </header>
+  <section class="window" aria-labelledby="window-title">
+    <div id="window-title" class="window-title"></div>
+    <div class="toolbar" role="tablist" aria-orientation="vertical" aria-label="设置面板">
+      <button class="tab" role="tab" id="tab-general" data-pane="general" aria-controls="pane"><b aria-hidden="true">⚙</b>通用</button>
+      <button class="tab" role="tab" id="tab-routing" data-pane="routing" aria-controls="pane"><b aria-hidden="true">↗</b>打开</button>
+      <button class="tab" role="tab" id="tab-scripts" data-pane="scripts" aria-controls="pane"><b aria-hidden="true">›_</b>脚本</button>
+      <button class="tab" role="tab" id="tab-permissions" data-pane="permissions" aria-controls="pane"><b aria-hidden="true">◈</b>权限</button>
+    </div>
+    <div id="pane" class="pane" role="tabpanel"></div>
+  </section>
+  <p id="note" role="status"></p>
+  <footer>
+    <a href="基于A3%5B1%2B3%5D方案的交互与设计说明.md">查看交互与设计说明</a>
+    <a href="基于A3%5B1%2B3%5D方案的细化设计预览.html">返回打开弹窗预览</a>
+  </footer>
+</main>
+<script>
+const names = {general:"通用",routing:"打开",scripts:"脚本",permissions:"权限"};
+const key = "openly-a3-settings-demo-v1";
+const defaults = {pane:"routing",dock:true,resident:true,lightDelay:"0",closeBehavior:"ask",takeover:true,
+  single:true,advanced:false,autoGroup:true,dropNew:false,sort:"recent",remember:true,editArgs:false,view:"horizontal",theme:"light"};
+let settings = {...defaults};
+try { Object.assign(settings,JSON.parse(localStorage.getItem(key)||"{}")); } catch {}
+if (!Object.hasOwn(names, settings.pane)) settings.pane = defaults.pane;
+const samples = [
+  {id:"pdf-a",name:"仅用于预览.pdf",flags:["-a","256"]},
+  {id:"pdf-b",name:"季度报告.pdf",flags:["-a","256"]},
+  {id:"pdf-c",name:"附件.pdf",flags:["-a","256"]}
+];
+const methods = [
+  {id:"finder",name:"访达",installed:20241001,count:9,last:1},
+  {id:"preview",name:"预览",installed:20241001,count:1,last:3},
+  {id:"adobe",name:"Adobe Acrobat",installed:20250421,count:6,last:2}
+];
+const customMethod = {id:"custom",name:"PDF Expert",installed:20260409,count:0,last:0};
+const allMethods = [...methods,customMethod];
+const defaultArgs = () => Object.fromEntries(samples.map(item=>[item.id,item.flags.join(" ")]));
+let args = defaultArgs();
+let remembered = [];
+try { remembered = JSON.parse(localStorage.getItem(key+"-custom")||"[]"); } catch {}
+let tools = [];
+try { tools = JSON.parse(localStorage.getItem(key+"-tools")||"[]"); } catch {}
+try {
+  const activity = JSON.parse(localStorage.getItem(key+"-activity")||"{}");
+  for (const method of allMethods) {
+    if (activity[method.id]) Object.assign(method,activity[method.id]);
+  }
+} catch {}
+let clock = Math.max(...allMethods.map(method=>method.last));
+const pane = document.querySelector("#pane");
+const embedded = window.parent !== window;
+if (embedded) document.documentElement.dataset.embedded="";
+const note = text => document.querySelector("#note").textContent=text;
+const esc = text => String(text).replace(/[&<>"']/g, ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[ch]);
+function save() {
+  try {
+    localStorage.setItem(key,JSON.stringify(settings));
+    localStorage.setItem(key+"-custom",JSON.stringify(remembered));
+    localStorage.setItem(key+"-tools",JSON.stringify(tools));
+    localStorage.setItem(key+"-activity",JSON.stringify(Object.fromEntries(allMethods.map(({id,count,last})=>[id,{count,last}]))));
+  } catch {}
+  if (embedded) parent.postMessage({kind:"openly-settings",settings,tools},"*");
+}
+function row(label, hint, control, id="") {
+  return `<div class="row"><div><strong${id ? ' id="'+id+'"' : ""}>${label}</strong>${hint ? '<small>'+hint+'</small>' : ""}</div>${control}</div>`;
+}
+function toggle(id,label,hint,disabled=false) {
+  return row(label,hint,`<label class="switch"><input type="checkbox" role="switch" data-setting="${id}" aria-labelledby="label-${id}"${settings[id] ? " checked" : ""}${disabled ? " disabled" : ""}><span aria-hidden="true"></span></label>`,"label-"+id);
+}
+function picker(id,label,hint,values,disabled=false) {
+  return row(label,hint,`<select data-setting="${id}" aria-labelledby="label-${id}"${disabled?" disabled":""}>
+    ${values.map(([value,text])=>`<option value="${value}"${settings[id]===value?" selected":""}>${text}</option>`).join("")}</select>`,"label-"+id);
+}
+function section(title,body) {
+  return `<section class="section"><h3>${title}</h3><div class="settings">${body}</div></section>`;
+}
+function button(text,action,extra="") { return `<button type="button" class="button" data-action="${action}" ${extra}>${text}</button>`; }
+function general() {
+  return section("窗口与后台",
+    toggle("dock","在 Dock 中显示 Openly","")+
+    toggle("resident","关闭窗口后继续在后台运行","后台运行可继续处理系统打开请求。")+
+    picker("lightDelay","进入轻量模式","关闭管理窗口后释放界面资源。",[["0","立即"],["10","10 秒后"],["30","30 秒后"],["60","1 分钟后"]],!settings.resident)+
+    picker("closeBehavior","关闭管理窗口","适用于关闭按钮和 ⌘W。",[["ask","每次询问"],["keep","保留后台"],["exit","退出后台"]]))+
+    section("菜单栏",row("自动显示","后台常驻时可从菜单栏查看 Openly 与 Receiver。",'<span class="badge">自动</span>'));
+}
+const sortLabels = [["recent","最近打开"],["count","使用次数"],["name","名称"],["installed","安装时间"]];
+const sortHints = {
+  recent:"按最近成功打开时间排序，使用次数不影响顺序。",
+  count:"按成功打开次数降序，次数相同优先最近打开。",
+  name:"按应用显示名称排序，使用历史不影响顺序。",
+  installed:"按安装时间从新到旧，未知时间放在末尾。"
+};
+function visibleMethods() {
+  const list = methods.concat(settings.remember && remembered.includes("custom") ? [customMethod] : []);
+  const name = (a,b)=>a.name.localeCompare(b.name,"zh-CN");
+  const order = {recent:(a,b)=>b.last-a.last,count:(a,b)=>b.count-a.count || b.last-a.last,
+    name,installed:(a,b)=>(b.installed||0)-(a.installed||0)};
+  return list.sort((a,b)=>order[settings.sort](a,b)||name(a,b));
+}
+function ranking() {
+  return `<section class="section lab-section"><h3>排序预览 · PDF</h3><div class="preview">
+    <p>${sortHints[settings.sort]}</p>
+    <div class="preview-row" id="ranked">${visibleMethods().map(method=>
+      `<span class="chip" data-method="${method.id}"><b>${method.name}</b>${settings.sort==="count"?"<small>"+method.count+" 次</small>":""}</span>`
+    ).join("")}<span class="chip">＋ 自定义</span></div>
+    <div class="preview-row">${button("模拟用 Adobe Acrobat 打开","open-adobe")}${button("模拟自定义并打开","open-custom")}</div>
+  </div></section>`;
+}
+function dragLab() {
+  return `<section class="section lab-section"><h3>拖动预览 · 高级模式</h3><div class="preview drag-preview">
+    <p>示例移动阈值为 24 点。拖动左侧项目，尝试放到分组或空白区域。</p>
+    <div class="preview-row" id="drag-groups">
+      <span class="chip" data-drop="destination">PDF² × 1</span><span class="chip" data-drop="invalid" aria-disabled="true">PNG¹ × 2</span>
+    </div>
+    <div class="lab" id="drag-lab">
+      <button class="button drag-item" data-action="drag-item">⠿ 季度报告.pdf</button>
+      <div class="drag-hint"><p>弹窗内空白区域</p></div>
+    </div></div></section>`;
+}
+function routing() {
+  return section("打开选择",
+    toggle("takeover","启用打开接管","关闭后把请求交给接管前使用的应用。")+
+    toggle("single","只有一种打开方式时直接打开","存在多个适用目标时显示选择器。")+
+    toggle("advanced","默认使用高级模式","高级模式按需提供窗口、浏览器身份和高级选项。")+
+    picker("view","默认视图","仅在高级模式可用。",[["horizontal","横向"],["vertical","纵向"]]))+
+    section("分组",
+      toggle("autoGroup","打开项自动分组","仅决定下次打开面板时的初始状态。面板内可手动分组或取消分组。")+
+      toggle("dropNew","松手时移入新分组","高级模式下，拖出一定距离且新分组标签出现后，可以在弹窗空白处松手建组。"))+
+    section("打开方式",
+      picker("sort","排序","对打开方式横带生效。",sortLabels)+
+      toggle("remember","记住自定义打开方式","成功打开后按文件后缀或网页类型保存。"))+
+    ranking()+dragLab();
+}
+function scripts() {
+  const definitions = tools.map(tool=>row(esc(tool.name),esc(tool.path+" · "+tool.types),'<span class="badge">自定义</span>')).join("");
+  return section("执行前编辑",
+    toggle("editArgs","允许编辑本次脚本参数","适合追加参数或为多个文件分别调整命令。"))+
+    section("脚本工具",row("计算 SHA-256","示例工具 · /usr/bin/shasum",'<span class="badge">系统工具</span>')+
+      definitions+`<details><summary class="row">添加脚本工具</summary><form class="tool-form" id="tool-form">
+        <label>名称<input type="text" name="name" required></label>
+        <label>可执行文件绝对路径<input type="text" name="path" placeholder="/usr/local/bin/my-tool" pattern="/.+" required></label>
+        <label>文件后缀<input type="text" name="types" value="*" required></label>
+        <label>参数模板<input type="text" name="args" value="{item}" required></label>
+        <div><button class="button" type="submit">添加工具</button></div></form></details>`)+
+    `<section class="section lab-section"><h3>打开预览 · 3 个文件</h3><div class="preview" id="script-preview">
+      <p class="mono">/usr/bin/shasum</p>
+      ${settings.editArgs ? `<div class="command-lines">${samples.map(item=>`<label class="command-line">
+        <span>${item.name}</span><input type="text" data-args="${item.id}" value="${esc(args[item.id])}" aria-label="${item.name} 的参数"></label>`).join("")}</div>`
+        : '<p>按保存的命令模板打开所有文件。</p>'}
+      ${button("模拟打开 3 项","run-script")}
+    </div></section>`;
+}
+function permissions() {
+  return section("系统权限",
+    row("Openly 辅助功能","用于管理应用发起的窗口检测。",'<span class="badge">示例状态</span>')+
+    row("Openly Receiver 辅助功能","用于接收进程读取和聚焦已有窗口。",button("打开系统设置…","permissions"))+
+    row("完全磁盘访问","高级模式下读取 Chromium 浏览器身份时可能需要。",button("刷新检测","probe")))+
+    '<div class="section preview"><p>极简模式可直接打开文件和链接。预览中的权限状态为示例。</p></div>';
+}
+const screens = {general,routing,scripts,permissions};
+function render(focusSetting) {
+  document.documentElement.dataset.theme=settings.theme;
+  document.querySelector("#theme").textContent=settings.theme==="dark"?"浅色":"深色";
+  document.querySelector("#window-title").textContent=names[settings.pane]+" · Openly 设置";
+  document.querySelectorAll("[data-pane]").forEach(tab=>{
+    const active=tab.dataset.pane===settings.pane;
+    tab.setAttribute("aria-selected",String(active));
+    tab.tabIndex=active?0:-1;
+  });
+  pane.setAttribute("aria-labelledby","tab-"+settings.pane);
+  pane.innerHTML=`<div class="heading"><h2>${names[settings.pane]}</h2></div>`+screens[settings.pane]();
+  if (focusSetting) pane.querySelector(`[data-setting="${focusSetting}"]`)?.focus();
+}
+function selectPane(id) {
+  settings.pane=id;
+  save();
+  note("");
+  render();
+  document.querySelector(`[data-pane="${id}"]`).focus();
+}
+document.querySelector(".toolbar").addEventListener("click",event=>{
+  const tab=event.target.closest("[data-pane]");
+  if (tab) selectPane(tab.dataset.pane);
+});
+document.querySelector(".toolbar").addEventListener("keydown",event=>{
+  const options=Object.keys(names);
+  const index=options.indexOf(settings.pane);
+  const match={ArrowUp:(index+3)%4,ArrowDown:(index+1)%4,Home:0,End:3}[event.key];
+  if (match===undefined) return;
+  event.preventDefault();
+  selectPane(options[match]);
+});
+document.querySelector("#theme").onclick=()=>{
+  settings.theme=settings.theme==="dark"?"light":"dark";
+  save();render();
+};
+pane.addEventListener("change",event=>{
+  const id=event.target.dataset.setting;
+  if (!id) return;
+  settings[id]=event.target.type==="checkbox"?event.target.checked:event.target.value;
+  save();render(id);
+});
+pane.addEventListener("input",event=>{
+  if (event.target.dataset.args) args[event.target.dataset.args]=event.target.value;
+});
+pane.addEventListener("click",event=>{
+  const id=event.target.closest("[data-action]")?.dataset.action;
+  if (id==="open-adobe") {
+    const method=methods.find(method=>method.id==="adobe");
+    method.last=++clock;method.count++;
+    save();render();
+    pane.querySelector('[data-action="open-adobe"]').focus();
+    note("已模拟使用 Adobe Acrobat 打开。");
+  }
+  if (id==="open-custom") {
+    customMethod.last=++clock;customMethod.count++;
+    if (settings.remember && !remembered.includes("custom")) remembered.push("custom");
+    save();render();
+    pane.querySelector('[data-action="open-custom"]').focus();
+    note(settings.remember?"已模拟打开并记住 PDF Expert。":"已模拟用 PDF Expert 打开本次文件。");
+  }
+  if (id==="run-script") {
+    note("模拟提交 · "+samples.map(item=>item.name+" "+(settings.editArgs?args[item.id]:item.flags.join(" "))).join("；"));
+    args = defaultArgs();
+    render();
+    pane.querySelector('[data-action="run-script"]').focus();
+  }
+  if (id==="permissions" || id==="probe") note("此按钮在预览中只展示反馈。");
+});
+pane.addEventListener("submit",event=>{
+  if (event.target.id!=="tool-form") return;
+  event.preventDefault();
+  const form=event.target;
+  const entry=Object.fromEntries(new FormData(form));
+  entry.name=entry.name.trim();
+  entry.types=entry.types.split(",").map(type=>type.trim().toLowerCase().replace(/^\./,"")).filter(Boolean).join(",");
+  if (!entry.name || !entry.types || !/\{items?\}/.test(entry.args)) {
+    note("请填写名称、适用后缀，以及包含 {item} 或 {items} 的参数。");
+    return;
+  }
+  tools.push(entry);
+  save();render();
+  pane.querySelector("summary").focus();
+  note("已添加脚本工具。");
+});
+let drag;
+pane.addEventListener("pointerdown",event=>{
+  if (!event.target.closest('[data-action="drag-item"]') || event.button!==0) return;
+  drag={id:event.pointerId,x:event.clientX,y:event.clientY,ready:false};
+  event.target.setPointerCapture(event.pointerId);
+});
+pane.addEventListener("pointermove",event=>{
+  if (event.pointerId!==drag?.id || drag.ready) return;
+  if (Math.hypot(event.clientX-drag.x,event.clientY-drag.y)<24) return;
+  drag.ready=true;
+  const tab=document.createElement("span");
+  tab.className="chip new";tab.dataset.drop="new";tab.textContent="PDF 新分组";
+  document.querySelector("#drag-groups").append(tab);
+});
+function endDrag() {
+  drag=undefined;
+  document.querySelector('[data-drop="new"]')?.remove();
+}
+pane.addEventListener("pointerup",event=>{
+  if (event.pointerId!==drag?.id) return;
+  const target=document.elementFromPoint(event.clientX,event.clientY);
+  const place=target?.closest("[data-drop]")?.dataset.drop;
+  const inPreview=target?.closest(".drag-preview");
+  if (drag.ready && place==="destination") note("已模拟移入 PDF²。");
+  else if (drag.ready && (place==="new" || (!place && inPreview && settings.dropNew))) note("已模拟移入新分组。");
+  else note("已取消移动。");
+  endDrag();
+});
+pane.addEventListener("pointercancel",endDrag);
+document.addEventListener("keydown",event=>{
+  if (event.key==="Escape" && drag) {endDrag();note("已取消移动。");}
+});
+render();
+if (embedded) {
+  parent.postMessage({kind:"openly-settings",settings,tools},"*");
+  const sendHeight=()=>parent.postMessage({kind:"openly-settings-size",height:document.querySelector("main").getBoundingClientRect().height},"*");
+  new ResizeObserver(sendHeight).observe(document.querySelector("main"));
+  window.addEventListener("message",event=>{
+    if (event.source!==parent) return;
+    if (event.data?.kind==="openly-settings-theme") {
+      settings.theme=event.data.theme;
+      render();
+    }
+    if (event.data?.kind==="openly-settings-pane" && Object.hasOwn(names,event.data.pane)) selectPane(event.data.pane);
+  });
+}
+</script>
+</body>
+</html>
