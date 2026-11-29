@@ -39,12 +39,15 @@ import Foundation
         let saved = Data(#"{"autoGroup":true,"createGroupOnDrop":false,"order":"使用次数","rememberCustom":false,"editArguments":false,"layout":"横向","tools":[]}"#.utf8)
         var preferences = try JSONDecoder().decode(RoutingPreferences.self, from: saved)
         XCTAssertTrue(preferences.prioritizeDefaultApp)
+        XCTAssertTrue(preferences.mergeIdenticalRequests)
         XCTAssertTrue(preferences.autoGroup)
         XCTAssertEqual(preferences.order, .frequency)
         preferences.prioritizeDefaultApp = false
+        preferences.mergeIdenticalRequests = false
         let restored = try JSONDecoder().decode(RoutingPreferences.self, from: JSONEncoder().encode(preferences))
         XCTAssertEqual(restored, preferences)
         XCTAssertFalse(restored.prioritizeDefaultApp)
+        XCTAssertFalse(restored.mergeIdenticalRequests)
     }
     func testBrowserAutomationTargetsTheExactWindowAndPreservesURL() throws {
         let target = ScriptBrowserWindow(id: 42, title: "Current tab", processID: getpid())
@@ -154,17 +157,17 @@ import Foundation
         queue.choose(.init(appID: "finder"), for: queue.groups[1].id)
         queue.choose(.init(appID: "preview"), for: queue.groups[2].id)
         queue.changeGrouping(true)
-        let source = queue.groups.first { $0.urls.contains(a) }!
-        let target = queue.groups.first { $0.urls.contains(b) }!
-        let webGroup = queue.groups.first { $0.urls.contains(web) }!
-        XCTAssertEqual(source.urls, [a, c])
+        let source = queue.groups.first { $0.items.contains { $0.url == a } }!
+        let target = queue.groups.first { $0.items.contains { $0.url == b } }!
+        let webGroup = queue.groups.first { $0.items.contains { $0.url == web } }!
+        XCTAssertEqual(source.items.map(\.url), [a, c])
         queue.merge(source.id, into: webGroup.id)
         XCTAssertEqual(queue.groups.count, 3)
         queue.merge(source.id, into: target.id)
         XCTAssertEqual(queue.groups.first { $0.id == target.id }?.destination?.appID, "finder")
-        queue.remove([b])
+        queue.remove([target.items[0].id])
         queue.changeGrouping(false)
-        XCTAssertEqual(queue.groups.filter { $0.destination?.appID == "finder" }.flatMap(\.urls), [a, c])
+        XCTAssertEqual(queue.groups.filter { $0.destination?.appID == "finder" }.flatMap(\.items).map(\.url), [a, c])
     }
 
     func testScriptArgumentsArePassedAsSeparateTokens() throws {
@@ -181,17 +184,31 @@ import Foundation
         let normalized = original.standardizedFileURL
         var queue = OpenQueue(grouped: true)
         queue.append([original, normalized])
-        XCTAssertEqual(queue.groups[0].urls, [normalized])
-        XCTAssertEqual(queue.original(for: normalized), original)
-        XCTAssertEqual(queue.count(for: normalized), 2)
-        queue.setCount(3, for: normalized)
+        let item = queue.groups[0].items[0]
+        XCTAssertEqual(queue.groups[0].items.map(\.url), [normalized])
+        XCTAssertEqual(item.original, original)
+        XCTAssertEqual(queue.count(for: item), 2)
+        queue.setCount(3, for: item)
         queue.changeGrouping(false)
         queue.append([normalized])
-        queue.complete([normalized: 2])
-        XCTAssertEqual(queue.count(for: normalized), 2)
-        queue.complete([normalized: 2])
+        queue.complete([item.id: 2])
+        XCTAssertEqual(queue.count(for: item), 2)
+        queue.complete([item.id: 2])
         XCTAssertTrue(queue.groups.isEmpty)
-        XCTAssertEqual(queue.count(for: normalized), 0)
+        XCTAssertEqual(queue.count(for: item), 0)
+    }
+
+    func testDisablingMergeKeepsIdenticalRequestsIndependent() {
+        let url = URL(string: "https://example.org/repeat")!
+        var queue = OpenQueue(grouped: true)
+        let items = queue.append([url, url], mergeRepeated: false)
+        let first = items[0], second = items[1]
+        XCTAssertEqual(queue.groups[0].items.count, 2)
+        XCTAssertTrue(first.id != second.id)
+        queue.setCount(3, for: second)
+        queue.complete([first.id: 1])
+        XCTAssertEqual(queue.groups[0].items, [second])
+        XCTAssertEqual(queue.count(for: second), 3)
     }
 
     func testQueueNeverChangesConfirmedRequest() {
@@ -199,10 +216,10 @@ import Foundation
         let second = URL(fileURLWithPath: "/tmp/second.txt")
         var queue = OpenQueue(grouped: true)
         queue.append([first])
-        let confirmed = queue.groups[0].urls
+        let confirmed = queue.groups[0].items.map(\.id)
         queue.append([second])
         queue.remove(Set(confirmed))
-        XCTAssertEqual(queue.groups[0].urls, [second])
+        XCTAssertEqual(queue.groups[0].items.map(\.url), [second])
     }
 }
 
@@ -232,9 +249,10 @@ func XCTAssertThrowsError<T>(_ expression: @autoclosure () throws -> T) { do { _
         try tests.testScriptArgumentsArePassedAsSeparateTokens()
         tests.testQueueNeverChangesConfirmedRequest()
         tests.testRepeatedRequestsRetainOneRowAndConsumeOnlyCompletedCounts()
+        tests.testDisablingMergeKeepsIdenticalRequestsIndependent()
         try tests.testCorruptStateIsPreserved()
         try tests.testAppGridDefaultsToSupportedApps()
         tests.testBrowserCardsEnumerateProfilesWindowsAndGroups()
-        print("PASS: 18 routing, recovery, import, isolation and queue checks")
+        print("PASS: 19 routing, recovery, import, isolation and queue checks")
     }
 }

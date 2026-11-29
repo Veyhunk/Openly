@@ -24,6 +24,12 @@ struct RoutingPreferences: Codable, Equatable {
     var layout = OpeningLayout.vertical
     var tools: [ScriptTool] = []
     private var defaultAppPriority: Bool?
+    private var mergeRepeatedRequests: Bool?
+
+    var mergeIdenticalRequests: Bool {
+        get { mergeRepeatedRequests ?? true }
+        set { mergeRepeatedRequests = newValue }
+    }
 
     var prioritizeDefaultApp: Bool {
         get { defaultAppPriority ?? true }

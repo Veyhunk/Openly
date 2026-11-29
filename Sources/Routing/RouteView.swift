@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 private enum RouteFocus: Hashable {
-    case search, app(String), item(URL), group(UUID), option(String), itemAction(URL, String)
+    case search, app(String), item(OpenRequest), group(UUID), option(String), itemAction(OpenRequest, String)
 }
 
 private enum DropSlot: Hashable {
@@ -17,16 +17,16 @@ private struct DropFrames: PreferenceKey {
 }
 
 private enum RouteDrag {
-    case item(URL), group(UUID)
+    case item(OpenRequest), group(UUID)
 }
 
 private struct MovingItem: Identifiable {
-    let id: URL
+    let id: OpenRequest
 }
 
 private struct ItemDetail: Identifiable {
     enum Action { case path, count }
-    let id: URL
+    let id: OpenRequest
     let action: Action
 }
 
@@ -46,7 +46,7 @@ struct RouteView: View {
     @NativeState private var drag: RouteDrag?
     @NativeState private var dragLocation: CGPoint?
     @NativeState private var dropFrames: [DropSlot: CGRect] = [:]
-    @NativeState private var hoveredItem: URL?
+    @NativeState private var hoveredItem: OpenRequest?
     @NativeState private var panelSize = CGSize.zero
 
     var body: some View {
@@ -119,15 +119,15 @@ struct RouteView: View {
         HStack(spacing: 8) {
             if model.isSingle, let item = model.items.first {
                 HStack(spacing: 8) {
-                    if item.isFileURL {
+                    if item.url.isFileURL {
                         locateButton(item)
-                        Text(item.deletingLastPathComponent().path + "/")
+                        Text(item.url.deletingLastPathComponent().path + "/")
                             .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                             .help(model.originalLocation(for: item))
-                        Text(item.lastPathComponent).fontWeight(.semibold)
+                        Text(item.url.lastPathComponent).fontWeight(.semibold)
                             .lineLimit(1).layoutPriority(1).help(model.originalLocation(for: item))
                     } else {
-                        Text(item.absoluteString).lineLimit(1).truncationMode(.middle)
+                        Text(item.url.absoluteString).lineLimit(1).truncationMode(.middle)
                             .help(model.originalLocation(for: item))
                     }
                     countBadge(for: item)
@@ -204,7 +204,7 @@ struct RouteView: View {
         .opacity(isCompatible(group) ? 1 : 0.35)
         .disabled(!isCompatible(group))
         .focusable().focused($focus, equals: .group(group.id))
-        .onKeyPress(keys: [.delete, .deleteForward]) { _ in model.remove(group.urls); return .handled }
+        .onKeyPress(keys: [.delete, .deleteForward]) { _ in model.remove(group.items); return .handled }
         .simultaneousGesture(dragGesture(.group(group.id)))
     }
 
@@ -214,10 +214,10 @@ struct RouteView: View {
             ScrollView(.vertical) {
                 LazyVStack(spacing: 3) {
                     if model.queue.grouped {
-                        ForEach(model.activeGroup?.urls ?? [], id: \.self) { itemRow($0, group: nil) }
+                        ForEach(model.activeGroup?.items ?? []) { itemRow($0, group: nil) }
                     } else {
                         ForEach(model.groups) { group in
-                            ForEach(group.urls, id: \.self) { itemRow($0, group: group) }
+                            ForEach(group.items) { itemRow($0, group: group) }
                         }
                     }
                 }.padding(2)
@@ -226,7 +226,7 @@ struct RouteView: View {
         .padding(9)
     }
 
-    private func itemRow(_ item: URL, group: PendingOpenGroup?) -> some View {
+    private func itemRow(_ item: OpenRequest, group: PendingOpenGroup?) -> some View {
         let rowFocused = focus == .item(item) || focus == .itemAction(item, "locate") || focus == .itemAction(item, "move")
         let actionsVisible = hoveredItem == item || rowFocused
         return HStack(spacing: 4) {
@@ -236,7 +236,7 @@ struct RouteView: View {
                     .gesture(dragGesture(.item(item))).help("拖动项目")
             }
             Button { model.select(item) } label: {
-                Text(item.isFileURL ? item.lastPathComponent : item.absoluteString)
+                Text(item.url.isFileURL ? item.url.lastPathComponent : item.url.absoluteString)
                     .lineLimit(1).truncationMode(.middle)
                     .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }
@@ -248,7 +248,7 @@ struct RouteView: View {
             if let group { destinationIcon(group, size: 18) }
         }
         .padding(.horizontal, 5).frame(minHeight: 42)
-        .background(model.selectedURL == item ? Color.accentColor.opacity(0.15)
+        .background(model.selectedItem == item ? Color.accentColor.opacity(0.15)
                     : hoveredItem == item ? Color.secondary.opacity(0.09) : .clear, in: RoundedRectangle(cornerRadius: 7))
         .contextMenu { itemMenu(item) }
         .onHover { hovering in
@@ -257,7 +257,7 @@ struct RouteView: View {
         }
     }
 
-    @ViewBuilder private func countBadge(for item: URL) -> some View {
+    @ViewBuilder private func countBadge(for item: OpenRequest) -> some View {
         let count = model.openingCount(for: item)
         if count > 1 {
             Button("×\(count)") { editCount(for: item) }
@@ -271,17 +271,17 @@ struct RouteView: View {
         }
     }
 
-    @ViewBuilder private func itemMenu(_ item: URL) -> some View {
+    @ViewBuilder private func itemMenu(_ item: OpenRequest) -> some View {
         Button("查看原路径…") { itemDetail = ItemDetail(id: item, action: .path) }
-        if item.isFileURL {
-            Button("在 Finder 中定位") { NSWorkspace.shared.activateFileViewerSelecting([item]) }
+        if item.url.isFileURL {
+            Button("在 Finder 中定位") { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
         }
         Button("修改打开次数…") { editCount(for: item) }.disabled(model.busy)
         Divider()
         Button("移除", role: .destructive) { model.remove([item]) }.disabled(model.busy)
     }
 
-    private func editCount(for item: URL) {
+    private func editCount(for item: OpenRequest) {
         countDraft = String(model.openingCount(for: item))
         itemDetail = ItemDetail(id: item, action: .count)
     }
@@ -292,7 +292,7 @@ struct RouteView: View {
         return VStack(alignment: .leading, spacing: 12) {
             switch detail.action {
             case .path:
-                Text(item.isFileURL ? "原路径" : "原链接").font(.headline)
+                Text(item.url.isFileURL ? "原路径" : "原链接").font(.headline)
                 ScrollView {
                     Text(model.originalLocation(for: item)).textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -303,7 +303,7 @@ struct RouteView: View {
                 }
             case .count:
                 Text("修改打开次数").font(.headline)
-                Text(item.isFileURL ? item.lastPathComponent : item.absoluteString)
+                Text(item.url.isFileURL ? item.url.lastPathComponent : item.url.absoluteString)
                     .foregroundStyle(.secondary).lineLimit(2).truncationMode(.middle)
                 TextField("打开次数", text: $countDraft).textFieldStyle(.roundedBorder)
                 if let requestedCount, requestedCount > 0 {
@@ -326,8 +326,8 @@ struct RouteView: View {
         .frame(width: 380)
     }
 
-    @ViewBuilder private func itemActions(_ item: URL) -> some View {
-        if item.isFileURL {
+    @ViewBuilder private func itemActions(_ item: OpenRequest) -> some View {
+        if item.url.isFileURL {
             locateButton(item).focusable().focused($focus, equals: .itemAction(item, "locate"))
         }
         if model.advancedMode && model.queue.grouped {
@@ -337,11 +337,11 @@ struct RouteView: View {
         }
     }
 
-    private func locateButton(_ item: URL) -> some View {
+    private func locateButton(_ item: OpenRequest) -> some View {
         Button("在访达中定位", systemImage: "location") {
-            NSWorkspace.shared.activateFileViewerSelecting([item])
+            NSWorkspace.shared.activateFileViewerSelecting([item.url])
         }
-        .labelStyle(.iconOnly).buttonStyle(.borderless).help(item.path)
+        .labelStyle(.iconOnly).buttonStyle(.borderless).help(item.url.path)
     }
 
     @ViewBuilder private func destinationIcon(_ group: PendingOpenGroup, size: CGFloat) -> some View {
@@ -684,7 +684,7 @@ struct RouteView: View {
             Spacer()
             Button("打开选中") { model.submit(.item) }.disabled(!model.canSubmit(.item))
             if model.queue.grouped {
-                Button("打开本组 ×\(model.openingCount(for: model.activeGroup?.urls ?? []))") { model.submit(.group) }
+                Button("打开本组 ×\(model.openingCount(for: model.activeGroup?.items ?? []))") { model.submit(.group) }
                     .buttonStyle(.borderedProminent).disabled(!model.canSubmit(.group))
             }
             Button("全部打开 ×\(model.openingCount(for: model.items))") { model.submit(.all) }.disabled(!model.canSubmit(.all))
@@ -700,12 +700,12 @@ struct RouteView: View {
         if panel.runModal() == .OK, let url = panel.url { model.addCustom(url) }
     }
 
-    private func moveSheet(_ item: URL) -> some View {
+    private func moveSheet(_ item: OpenRequest) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(item.isFileURL ? item.lastPathComponent : item.absoluteString).font(.headline).lineLimit(2)
+            Text(item.url.isFileURL ? item.url.lastPathComponent : item.url.absoluteString).font(.headline).lineLimit(2)
             ScrollView {
                 VStack(alignment: .leading, spacing: 5) {
-                    ForEach(model.groups.filter { $0.type == OpenGroupType(item) && !$0.urls.contains(item) }) { group in
+                    ForEach(model.groups.filter { $0.type == OpenGroupType(item.url) && !$0.items.contains(item) }) { group in
                         Button { model.move(item, to: group.id); moving = nil } label: {
                             HStack { Text(group.title); destinationIcon(group, size: 21); Spacer() }
                                 .padding(7).frame(minHeight: 38)
@@ -726,7 +726,7 @@ struct RouteView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach($model.commandEdits) { $edit in
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(edit.id.isFileURL ? edit.id.lastPathComponent : edit.id.absoluteString)
+                            Text(edit.url.isFileURL ? edit.url.lastPathComponent : edit.url.absoluteString)
                             Text(edit.command).font(.caption.monospaced()).foregroundStyle(.secondary)
                             TextField("参数", text: $edit.arguments).textFieldStyle(.roundedBorder)
                         }
@@ -749,7 +749,7 @@ struct RouteView: View {
 
     private var dragType: OpenGroupType? {
         switch drag {
-        case .item(let url): OpenGroupType(url)
+        case .item(let item): OpenGroupType(item.url)
         case .group(let id): model.groups.first { $0.id == id }?.type
         case nil: nil
         }

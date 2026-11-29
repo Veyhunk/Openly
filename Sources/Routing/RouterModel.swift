@@ -6,7 +6,8 @@ import UniformTypeIdentifiers
 enum OpenScope { case item, group, all }
 
 struct ScriptArgumentEdit: Identifiable {
-    var id: URL
+    var id: UUID
+    var url: URL
     var command: String
     var arguments: String
 }
@@ -29,7 +30,7 @@ struct BrowserAutomationTargets {
 final class RouterModel {
     private(set) var queue = OpenQueue(grouped: OpenlyPreferences.routing.autoGroup)
     private(set) var activeGroupID: UUID?
-    var selectedURL: URL?
+    var selectedItem: OpenRequest?
     private(set) var inspectedAppID: String?
     var search = ""
     var searchRequest = 0
@@ -68,31 +69,31 @@ final class RouterModel {
 
     private struct OpenJob {
         let type: OpenGroupType
-        let urls: [URL]
+        let items: [OpenRequest]
         let destination: OpenDestination?
-        var counts: [URL: Int] = [:]
+        var counts: [UUID: Int] = [:]
     }
 
     var groups: [PendingOpenGroup] { queue.orderedGroups }
     var activeGroup: PendingOpenGroup? { groups.first { $0.id == activeGroupID } }
-    var items: [URL] { groups.flatMap(\.urls) }
+    var items: [OpenRequest] { groups.flatMap(\.items) }
     var isSingle: Bool { items.count == 1 }
 
-    func openingCount(for item: URL) -> Int { queue.count(for: item) }
+    func openingCount(for item: OpenRequest) -> Int { queue.count(for: item) }
 
-    func openingCount(for items: [URL]) -> Int {
+    func openingCount(for items: [OpenRequest]) -> Int {
         items.reduce(0) { sum, item in
             let (total, overflow) = sum.addingReportingOverflow(openingCount(for: item))
             return overflow ? Int.max : total
         }
     }
 
-    func originalLocation(for item: URL) -> String {
-        let original = queue.original(for: item)
+    func originalLocation(for item: OpenRequest) -> String {
+        let original = item.original
         return original.isFileURL ? original.path : original.absoluteString
     }
 
-    func setOpeningCount(_ count: Int, for item: URL) {
+    func setOpeningCount(_ count: Int, for item: OpenRequest) {
         guard !busy, !showCommandEditor else { return }
         queue.setCount(count, for: item)
         detailedQueue?.setCount(count, for: item)
@@ -116,8 +117,8 @@ final class RouterModel {
     }
 
     func enqueue(_ urls: [URL]) {
-        queue.append(urls)
-        detailedQueue?.append(urls)
+        let requests = queue.append(urls, mergeRepeated: settings.mergeIdenticalRequests)
+        detailedQueue?.appendRequests(requests)
         if activeGroup == nil { activate(groups.first?.id) }
         onItemsChanged?(items.count)
         guard !started, !items.isEmpty else { return }
@@ -175,7 +176,7 @@ final class RouterModel {
     var defaultAppID: String? { activeGroup.flatMap { systemDefaultApp(for: $0)?.id } }
 
     private func systemDefaultApp(for group: PendingOpenGroup) -> AppInfo? {
-        guard let url = group.urls.first else { return nil }
+        guard let url = group.items.first?.url else { return nil }
         let key: String?
         if url.isFileURL, let type = UTType(filenameExtension: url.pathExtension) { key = type.identifier }
         else if !url.isFileURL, let scheme = url.scheme { key = "scheme:" + scheme.lowercased() }
@@ -220,7 +221,7 @@ final class RouterModel {
     private func appsFor(_ group: PendingOpenGroup) -> [AppInfo] {
         var values = Dictionary(apps.filter { supports($0, type: group.type) }.map { ($0.id, $0) },
                                 uniquingKeysWith: { first, _ in first })
-        if group.type == .web, let url = group.urls.first {
+        if group.type == .web, let url = group.items.first?.url {
             for app in webHandlers(for: url) where values[app.id] == nil { values[app.id] = app }
         }
         let defaultApp = systemDefaultApp(for: group)
@@ -292,28 +293,28 @@ final class RouterModel {
 
     func activate(_ id: UUID?) {
         activeGroupID = id
-        selectedURL = activeGroup?.urls.first
+        selectedItem = activeGroup?.items.first
         inspectedAppID = nil
         if advancedMode, layout == .horizontal, let app = visibleApp { loadTargets(for: app) }
     }
 
-    func select(_ url: URL) {
-        if let group = groups.first(where: { $0.urls.contains(url) }), activeGroupID != group.id { activate(group.id) }
-        selectedURL = url
+    func select(_ item: OpenRequest) {
+        if let group = groups.first(where: { $0.items.contains(item) }), activeGroupID != group.id { activate(group.id) }
+        selectedItem = item
     }
 
     func setGrouping(_ grouped: Bool) {
         guard !busy, queue.grouped != grouped else { return }
-        let selected = selectedURL
+        let selected = selectedItem
         if let detailedQueue { queue = detailedQueue; self.detailedQueue = nil }
         groupingOverridden = true
         queue.changeGrouping(grouped)
-        activate(groups.first { selected.map($0.urls.contains) == true }?.id ?? groups.first?.id)
+        activate(groups.first { selected.map($0.items.contains) == true }?.id ?? groups.first?.id)
     }
 
     func setAdvanced(_ value: Bool) {
         guard !busy, advancedMode != value else { return }
-        let selection = selectedURL
+        let selection = selectedItem
         advancedMode = value
         if value, let detailedQueue {
             queue = detailedQueue
@@ -325,14 +326,14 @@ final class RouterModel {
                 queue.collapseByType()
             }
         }
-        activate(groups.first { selection.map($0.urls.contains) == true }?.id ?? groups.first?.id)
+        activate(groups.first { selection.map($0.items.contains) == true }?.id ?? groups.first?.id)
     }
 
-    func move(_ url: URL, to target: UUID?) {
+    func move(_ item: OpenRequest, to target: UUID?) {
         guard !busy, advancedMode, queue.grouped else { return }
-        queue.move(url, to: target)
-        if activeGroup == nil { activate(groups.first { $0.urls.contains(url) }?.id) }
-        else if let activeGroup, selectedURL.map(activeGroup.urls.contains) != true { selectedURL = activeGroup.urls.first }
+        queue.move(item, to: target)
+        if activeGroup == nil { activate(groups.first { $0.items.contains(item) }?.id) }
+        else if let activeGroup, selectedItem.map(activeGroup.items.contains) != true { selectedItem = activeGroup.items.first }
     }
 
     func merge(_ groupID: UUID, into targetID: UUID) {
@@ -343,11 +344,12 @@ final class RouterModel {
         activate(targetID)
     }
 
-    func remove(_ urls: [URL]) {
+    func remove(_ requests: [OpenRequest]) {
         guard !busy else { return }
+        let ids = Set(requests.map(\.id))
         updateAfterRemoval {
-            queue.remove(Set(urls))
-            detailedQueue?.remove(Set(urls))
+            queue.remove(ids)
+            detailedQueue?.remove(ids)
         }
         if items.isEmpty { onDismiss?() }
     }
@@ -358,8 +360,8 @@ final class RouterModel {
         onItemsChanged?(items.count)
         if activeGroup == nil {
             activate(groups.isEmpty ? nil : groups[min(previous, groups.count - 1)].id)
-        } else if let activeGroup, selectedURL.map(activeGroup.urls.contains) != true {
-            selectedURL = activeGroup.urls.first
+        } else if let activeGroup, selectedItem.map(activeGroup.items.contains) != true {
+            selectedItem = activeGroup.items.first
         }
     }
 
@@ -369,7 +371,7 @@ final class RouterModel {
         if group.destination?.appID != app.id {
             let destination = OpenDestination(appID: app.id)
             queue.choose(destination, for: group.id)
-            if let first = group.urls.first, let original = detailedQueue?.groups.first(where: { $0.urls.contains(first) }) {
+            if let first = group.items.first, let original = detailedQueue?.groups.first(where: { $0.items.contains(first) }) {
                 detailedQueue?.choose(destination, for: original.id)
             }
         }
@@ -389,7 +391,7 @@ final class RouterModel {
         inspectedAppID = nil
         let destination = OpenDestination(appID: "", toolID: tool.id)
         queue.choose(destination, for: group.id)
-        if let first = group.urls.first, let original = detailedQueue?.groups.first(where: { $0.urls.contains(first) }) {
+        if let first = group.items.first, let original = detailedQueue?.groups.first(where: { $0.items.contains(first) }) {
             detailedQueue?.choose(destination, for: original.id)
         }
         if isSingle && openSingle { submit(.group) }
@@ -588,13 +590,13 @@ final class RouterModel {
     private func jobs(for scope: OpenScope) -> [OpenJob] {
         switch scope {
         case .item:
-            guard let group = activeGroup, let selectedURL else { return [] }
-            return [OpenJob(type: group.type, urls: [selectedURL], destination: destination(for: group))]
+            guard let group = activeGroup, let selectedItem else { return [] }
+            return [OpenJob(type: group.type, items: [selectedItem], destination: destination(for: group))]
         case .group:
             guard let group = activeGroup else { return [] }
-            return [OpenJob(type: group.type, urls: group.urls, destination: destination(for: group))]
+            return [OpenJob(type: group.type, items: group.items, destination: destination(for: group))]
         case .all:
-            return groups.map { OpenJob(type: $0.type, urls: $0.urls, destination: destination(for: $0)) }
+            return groups.map { OpenJob(type: $0.type, items: $0.items, destination: destination(for: $0)) }
         }
     }
 
@@ -606,7 +608,7 @@ final class RouterModel {
         guard !busy, !showCommandEditor else { return }
         let jobs = jobs(for: scope).map { job in
             var job = job
-            job.counts = Dictionary(uniqueKeysWithValues: job.urls.map { ($0, openingCount(for: $0)) })
+            job.counts = Dictionary(uniqueKeysWithValues: job.items.map { ($0.id, openingCount(for: $0)) })
             return job
         }
         guard !jobs.isEmpty else { return }
@@ -614,7 +616,7 @@ final class RouterModel {
             let edits = jobs.flatMap { job -> [ScriptArgumentEdit] in
                 guard let id = job.destination?.toolID,
                       let tool = toolsFor(job.type).first(where: { $0.id == id }) else { return [] }
-                return job.urls.map { ScriptArgumentEdit(id: $0, command: tool.path, arguments: tool.arguments) }
+                return job.items.map { ScriptArgumentEdit(id: $0.id, url: $0.url, command: tool.path, arguments: tool.arguments) }
             }
             if !edits.isEmpty {
                 commandEdits = edits
@@ -635,37 +637,38 @@ final class RouterModel {
         if open { begin(jobs, overrides: edits) }
     }
 
-    private func begin(_ jobs: [OpenJob], overrides: [URL: String]) {
+    private func begin(_ jobs: [OpenJob], overrides: [UUID: String]) {
         guard !busy else { return }
         busy = true
         error = nil
         Task {
             onWillOpen?()
-            var completed: [URL: Int] = [:]
+            var completed: [UUID: Int] = [:]
             var failures: [String] = []
             var recorded = Set<String>()
             for job in jobs {
                 var remaining = job.counts
                 while !remaining.isEmpty {
                     // Each handoff contains distinct URLs. Apps can deduplicate identical URLs in one handoff.
-                    let batch = job.urls.filter { remaining[$0, default: 0] > 0 }
+                    var seenURLs = Set<URL>()
+                    let batch = job.items.filter { remaining[$0.id, default: 0] > 0 && seenURLs.insert($0.url).inserted }
                     guard !batch.isEmpty else { break }
-                    let result = await perform(OpenJob(type: job.type, urls: batch, destination: job.destination),
+                    let result = await perform(OpenJob(type: job.type, items: batch, destination: job.destination),
                                                overrides: overrides)
                     let opened = Set(result.opened)
                     failures += result.errors
                     if !opened.isEmpty, let destination = job.destination {
                         recordOpening(destination, type: job.type, seen: &recorded)
                     }
-                    for url in batch {
-                        if opened.contains(url) {
-                            completed[url, default: 0] += 1
-                            if remaining[url, default: 0] > 1 {
-                                remaining[url, default: 0] -= 1
+                    for item in batch {
+                        if opened.contains(item) {
+                            completed[item.id, default: 0] += 1
+                            if remaining[item.id, default: 0] > 1 {
+                                remaining[item.id, default: 0] -= 1
                                 continue
                             }
                         }
-                        remaining.removeValue(forKey: url)
+                        remaining.removeValue(forKey: item.id)
                     }
                     await Task.yield()
                 }
@@ -681,40 +684,40 @@ final class RouterModel {
         }
     }
 
-    private func perform(_ job: OpenJob, overrides: [URL: String]) async -> (opened: [URL], errors: [String]) {
+    private func perform(_ job: OpenJob, overrides: [UUID: String]) async -> (opened: [OpenRequest], errors: [String]) {
         guard let destination = job.destination else { return ([], [job.type.title + "：请先选择打开方式"]) }
         if let id = destination.toolID {
             guard let tool = toolsFor(job.type).first(where: { $0.id == id }) else { return ([], ["脚本工具已经移除"]) }
-            var invocations: [(String, [URL])] = []
-            for url in job.urls {
-                let template = overrides[url] ?? tool.arguments
+            var invocations: [(String, [OpenRequest])] = []
+            for item in job.items {
+                let template = overrides[item.id] ?? tool.arguments
                 if (try? ScriptTool.tokens(template).contains("{item}")) == false,
                    let index = invocations.firstIndex(where: { $0.0 == template }) {
-                    invocations[index].1.append(url)
+                    invocations[index].1.append(item)
                 } else {
-                    invocations.append((template, [url]))
+                    invocations.append((template, [item]))
                 }
             }
-            var opened: [URL] = []
+            var opened: [OpenRequest] = []
             var errors: [String] = []
-            for (template, urls) in invocations {
+            for (template, items) in invocations {
                 do {
-                    let arguments = try ScriptTool.invocation(template, urls: urls)
+                    let arguments = try ScriptTool.invocation(template, urls: items.map(\.url))
                     try await ProcessRunner.run(tool.executable, arguments: arguments)
-                    opened += urls
+                    opened += items
                 } catch {
-                    errors.append(urls.map(\.lastPathComponent).joined(separator: "、") + "：" + error.localizedDescription)
+                    errors.append(items.map { $0.url.lastPathComponent }.joined(separator: "、") + "：" + error.localizedDescription)
                 }
             }
             return (opened, errors)
         }
         guard let app = appInfo(destination.appID, type: job.type) else { return ([], ["目标 App 已移除"]) }
         if let window = destination.option?.scriptWindow {
-            var opened: [URL] = []
-            for url in job.urls {
+            var opened: [OpenRequest] = []
+            for item in job.items {
                 do {
-                    try BrowserAutomation.open(url, in: window, appID: app.id)
-                    opened.append(url)
+                    try BrowserAutomation.open(item.url, in: window, appID: app.id)
+                    opened.append(item)
                 } catch {
                     return (opened, [app.name + "：" + error.localizedDescription])
                 }
@@ -723,11 +726,11 @@ final class RouterModel {
             return (opened, [])
         }
         do {
-            try await open(app, option: destination.option ?? .standard, urls: job.urls)
+            try await open(app, option: destination.option ?? .standard, urls: job.items.map(\.url))
             if BrowserService.isChromium(app.id) && job.type == .web { OpenlyPreferences.lastBrowserAppID = app.id }
-            return (job.urls, [])
+            return (job.items, [])
         } catch let error as BrowserBridgeOpenError {
-            return (Array(job.urls.prefix(error.opened)), [app.name + "：" + error.localizedDescription])
+            return (Array(job.items.prefix(error.opened)), [app.name + "：" + error.localizedDescription])
         } catch { return ([], [app.name + "：" + error.localizedDescription]) }
     }
 
@@ -781,7 +784,7 @@ final class RouterModel {
     func cancelAll() {
         appTask?.cancel()
         invalidateTargets()
-        queue.remove(Set(items))
+        queue.remove(Set(items.map(\.id)))
     }
 }
 

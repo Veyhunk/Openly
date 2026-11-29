@@ -29,17 +29,23 @@ struct OpenDestination: Equatable {
     var toolID: UUID?
 }
 
+struct OpenRequest: Identifiable, Hashable {
+    let id = UUID()
+    let url: URL
+    let original: URL
+}
+
 struct PendingOpenGroup: Identifiable {
     let id: UUID
     let type: OpenGroupType
     let ordinal: Int
-    var urls: [URL]
+    var items: [OpenRequest]
     var destination: OpenDestination?
 
     var title: String {
         let digits = Array("⁰¹²³⁴⁵⁶⁷⁸⁹")
         let index = String(String(ordinal).compactMap { $0.wholeNumberValue.map { digits[$0] } })
-        return "\(type.title)\(index) × \(urls.count)"
+        return "\(type.title)\(index) × \(items.count)"
     }
 }
 
@@ -47,20 +53,13 @@ struct OpenQueue {
     private(set) var groups: [PendingOpenGroup] = []
     private(set) var grouped: Bool
     private var ordinals: [OpenGroupType: Int] = [:]
-    private var requests: [URL: Request] = [:]
+    private var counts: [UUID: Int] = [:]
 
-    private struct Request {
-        let original: URL
-        var count = 1
-    }
+    func count(for item: OpenRequest) -> Int { counts[item.id] ?? 0 }
 
-    func count(for url: URL) -> Int { requests[url]?.count ?? 0 }
-
-    func original(for url: URL) -> URL { requests[url]?.original ?? url }
-
-    mutating func setCount(_ count: Int, for url: URL) {
-        guard count > 0 else { return }
-        requests[url]?.count = count
+    mutating func setCount(_ count: Int, for item: OpenRequest) {
+        guard count > 0, counts[item.id] != nil else { return }
+        counts[item.id] = count
     }
 
     init(grouped: Bool) {
@@ -75,22 +74,40 @@ struct OpenQueue {
         }
     }
 
-    mutating func append(_ urls: [URL]) {
-        for raw in urls {
-            let url = raw.isFileURL ? raw.standardizedFileURL : raw
+    @discardableResult
+    mutating func append(_ urls: [URL], mergeRepeated: Bool = true) -> [OpenRequest] {
+        var existing: [URL: OpenRequest] = [:]
+        if mergeRepeated {
+            for item in groups.flatMap(\.items) where existing[item.url] == nil { existing[item.url] = item }
+        }
+        var added: [OpenRequest] = []
+        for original in urls {
+            let url = original.isFileURL ? original.standardizedFileURL : original
             guard url.isFileURL || ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { continue }
-            if let current = requests[url] {
-                if current.count < Int.max { requests[url]?.count += 1 }
-                continue
-            }
-            requests[url] = Request(original: raw)
-            let type = OpenGroupType(url)
-            if grouped, let index = groups.firstIndex(where: { $0.type == type && $0.destination == nil }) {
-                groups[index].urls.append(url)
-            } else {
-                let group = makeGroup(type, urls: [url])
-                groups.append(group)
-            }
+            let item = existing[url] ?? OpenRequest(url: url, original: original)
+            append(item)
+            added.append(item)
+            if mergeRepeated { existing[url] = item }
+        }
+        return added
+    }
+
+    mutating func appendRequests(_ items: [OpenRequest]) {
+        for item in items { append(item) }
+    }
+
+    private mutating func append(_ item: OpenRequest) {
+        if let count = counts[item.id] {
+            if count < Int.max { counts[item.id] = count + 1 }
+            return
+        }
+        counts[item.id] = 1
+        let type = OpenGroupType(item.url)
+        if grouped, let index = groups.firstIndex(where: { $0.type == type && $0.destination == nil }) {
+            groups[index].items.append(item)
+        } else {
+            let group = makeGroup(type, items: [item])
+            groups.append(group)
         }
     }
 
@@ -108,14 +125,14 @@ struct OpenQueue {
         for group in previous {
             if value {
                 if let index = groups.firstIndex(where: { $0.type == group.type && $0.destination == group.destination }) {
-                    groups[index].urls += group.urls
+                    groups[index].items += group.items
                 } else {
-                    let next = makeGroup(group.type, urls: group.urls, destination: group.destination)
+                    let next = makeGroup(group.type, items: group.items, destination: group.destination)
                     groups.append(next)
                 }
             } else {
-                for url in group.urls {
-                    let next = makeGroup(group.type, urls: [url], destination: group.destination)
+                for item in group.items {
+                    let next = makeGroup(group.type, items: [item], destination: group.destination)
                     groups.append(next)
                 }
             }
@@ -127,7 +144,7 @@ struct OpenQueue {
         var collapsed: [PendingOpenGroup] = []
         for group in groups {
             if let index = collapsed.firstIndex(where: { $0.type == group.type }) {
-                collapsed[index].urls += group.urls
+                collapsed[index].items += group.items
             } else {
                 collapsed.append(group)
             }
@@ -135,19 +152,19 @@ struct OpenQueue {
         groups = collapsed
     }
 
-    mutating func move(_ url: URL, to destinationID: UUID?) {
-        guard grouped, let source = groups.firstIndex(where: { $0.urls.contains(url) }) else { return }
+    mutating func move(_ item: OpenRequest, to destinationID: UUID?) {
+        guard grouped, let source = groups.firstIndex(where: { $0.items.contains(item) }) else { return }
         let group = groups[source]
         if let destinationID {
             guard let target = groups.firstIndex(where: { $0.id == destinationID }),
                   source != target, groups[target].type == group.type else { return }
-            groups[target].urls.append(url)
+            groups[target].items.append(item)
         } else {
-            let next = makeGroup(group.type, urls: [url], destination: group.destination)
+            let next = makeGroup(group.type, items: [item], destination: group.destination)
             groups.append(next)
         }
-        groups[source].urls.removeAll { $0 == url }
-        groups.removeAll { $0.urls.isEmpty }
+        groups[source].items.removeAll { $0 == item }
+        groups.removeAll { $0.items.isEmpty }
     }
 
     mutating func merge(_ sourceID: UUID, into destinationID: UUID) {
@@ -155,30 +172,30 @@ struct OpenQueue {
               let source = groups.firstIndex(where: { $0.id == sourceID }),
               let target = groups.firstIndex(where: { $0.id == destinationID }),
               groups[source].type == groups[target].type else { return }
-        groups[target].urls += groups[source].urls
+        groups[target].items += groups[source].items
         groups.remove(at: source)
     }
 
-    mutating func complete(_ completed: [URL: Int]) {
-        var finished = Set<URL>()
-        for (url, count) in completed where count > 0 {
-            guard let request = requests[url] else { continue }
-            if count >= request.count { finished.insert(url) }
-            else { requests[url]?.count -= count }
+    mutating func complete(_ completed: [UUID: Int]) {
+        var finished = Set<UUID>()
+        for (id, count) in completed where count > 0 {
+            guard let pending = counts[id] else { continue }
+            if count >= pending { finished.insert(id) }
+            else { counts[id] = pending - count }
         }
         remove(finished)
     }
 
-    mutating func remove(_ urls: Set<URL>) {
-        guard !urls.isEmpty else { return }
-        for url in urls { requests.removeValue(forKey: url) }
-        for index in groups.indices { groups[index].urls.removeAll { urls.contains($0) } }
-        groups.removeAll { $0.urls.isEmpty }
+    mutating func remove(_ ids: Set<UUID>) {
+        guard !ids.isEmpty else { return }
+        for id in ids { counts.removeValue(forKey: id) }
+        for index in groups.indices { groups[index].items.removeAll { ids.contains($0.id) } }
+        groups.removeAll { $0.items.isEmpty }
     }
 
-    private mutating func makeGroup(_ type: OpenGroupType, urls: [URL], destination: OpenDestination? = nil) -> PendingOpenGroup {
+    private mutating func makeGroup(_ type: OpenGroupType, items: [OpenRequest], destination: OpenDestination? = nil) -> PendingOpenGroup {
         let ordinal = (ordinals[type] ?? 0) + 1
         ordinals[type] = ordinal
-        return PendingOpenGroup(id: UUID(), type: type, ordinal: ordinal, urls: urls, destination: destination)
+        return PendingOpenGroup(id: UUID(), type: type, ordinal: ordinal, items: items, destination: destination)
     }
 }

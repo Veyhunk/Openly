@@ -56,6 +56,8 @@ struct OpeningPreferencesView: View {
             }
             Section("分组") {
                 Toggle("打开项自动分组", isOn: $prefs.autoGroup)
+                Toggle("合并相同打开请求", isOn: $prefs.mergeIdenticalRequests)
+                Text("此设置应用于新收到的请求。").font(.caption).foregroundStyle(.secondary)
                 Text("此设置决定下次打开面板时的初始布局。").font(.caption).foregroundStyle(.secondary)
                 Toggle("松手时移入新分组", isOn: $prefs.createGroupOnDrop)
                 Text("高级模式下，拖到新分组标签出现后，可以在面板空白处松手建组。")
