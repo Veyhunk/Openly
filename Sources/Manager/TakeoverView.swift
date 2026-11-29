@@ -12,8 +12,8 @@ struct TakeoverView: View {
     @NativeState private var extensionID = ""
     var records: [AssociationRecord] {
         store.state.records.filter { record in
-            guard RoutingRules.isReceiverID(record.targetAppID), !record.id.hasPrefix("scheme:") else { return false }
-            let claimed = RoutingRules.isReceiverID(AssociationService.current(record.id))
+            guard RoutingRules.isOpenly(record.targetAppID), !record.id.hasPrefix("scheme:") else { return false }
+            let claimed = RoutingRules.isOpenly(AssociationService.current(record.id))
             let matchesState = stateFilter == "全部" || (stateFilter == "已接管" && claimed) || (stateFilter == "未接管" && !claimed)
             return matchesState && (search.isEmpty || record.extensions.joined(separator: " ").localizedCaseInsensitiveContains(search) || record.id.localizedCaseInsensitiveContains(search))
         }
@@ -36,9 +36,9 @@ struct TakeoverView: View {
                     if r.extensions.contains(where: ExtensionUsage.isCommon) { Image(systemName: "star.fill").foregroundStyle(.yellow) }
                 }.width(min: 42, ideal: 48, max: 56)
                 TableColumn("接管前应用", value: \.previousAppSortKey) { r in Text(AssociationService.name(r.previousAppID)) }
-                TableColumn("当前状态", value: \.statusSortKey) { r in Text(RoutingRules.isReceiverID(AssociationService.current(r.id)) ? "已接管" : "已被更改 / 未生效") }
+                TableColumn("当前状态", value: \.statusSortKey) { r in Text(RoutingRules.isOpenly(AssociationService.current(r.id)) ? "已接管" : "已被更改 / 未生效") }
             }.frame(minHeight: 150)
-            HStack { Text("\(records.count) 个系统类型 · 已选 \(selection.count) 项").foregroundStyle(.secondary); Spacer(); Button("停止所选接管…") { store.prepareRestore(records.filter { selection.contains($0.id) }) }.disabled(selection.isEmpty); Button("停止全部接管…") { store.prepareRestore(store.state.records.filter { RoutingRules.isReceiverID($0.targetAppID) }) }.disabled(!store.state.records.contains { RoutingRules.isReceiverID($0.targetAppID) }) }
+            HStack { Text("\(records.count) 个系统类型 · 已选 \(selection.count) 项").foregroundStyle(.secondary); Spacer(); Button("停止所选接管…") { store.prepareRestore(records.filter { selection.contains($0.id) }) }.disabled(selection.isEmpty); Button("停止全部接管…") { store.prepareRestore(store.state.records.filter { RoutingRules.isOpenly($0.targetAppID) }) }.disabled(!store.state.records.contains { RoutingRules.isOpenly($0.targetAppID) }) }
             GroupBox("网页链接") {
                 HStack {
                     VStack(alignment: .leading) { ForEach(["http", "https"], id: \.self) { Text("\($0.uppercased())：\(AssociationService.name(AssociationService.current("scheme:" + $0)))") } }
@@ -90,7 +90,7 @@ struct TakeoverSelection: View {
             if onlySelected { return selected.contains(row.id) }
             guard search.isEmpty || row.id.localizedCaseInsensitiveContains(RoutingRules.normalize(search)) || row.description.localizedCaseInsensitiveContains(search) else { return false }
             if commonOnly && !row.isCommon { return false }
-            let claimed = RoutingRules.isReceiverID(row.appID)
+            let claimed = RoutingRules.isOpenly(row.appID)
             if claimFilter == "已接管" && !claimed { return false }
             if claimFilter == "未接管" && claimed { return false }
             if mode == "按类型" { return category == "全部" || row.category == category }
@@ -114,8 +114,8 @@ struct TakeoverSelection: View {
                 VStack {
                     if mode == "按应用" { Picker("范围", selection: $scope) { ForEach(["声明支持", "当前默认", "全部相关"], id: \.self) { Text($0) } }.pickerStyle(.segmented) }
                     HStack {
-                        Button("全选当前结果") { selected.formUnion(candidates.filter { !RoutingRules.isReceiverID($0.appID) }.map(\.id)) }
-                        Button("常用全选") { selected.formUnion(candidates.filter { $0.isCommon && !RoutingRules.isReceiverID($0.appID) }.map(\.id)) }
+                        Button("全选当前结果") { selected.formUnion(candidates.filter { !RoutingRules.isOpenly($0.appID) }.map(\.id)) }
+                        Button("常用全选") { selected.formUnion(candidates.filter { $0.isCommon && !RoutingRules.isOpenly($0.appID) }.map(\.id)) }
                         Button("取消全选") { selected.removeAll() }; Spacer()
                     }
                     List(candidates) { row in
@@ -127,12 +127,12 @@ struct TakeoverSelection: View {
                                 Spacer()
                                 Text(row.appName).foregroundStyle(.secondary)
                             }
-                        }.disabled(RoutingRules.isReceiverID(row.appID))
+                        }.disabled(RoutingRules.isOpenly(row.appID))
                     }
                 }
             }
             HStack { Text("已选 \(selected.count) 种 · 当前可见 \(candidates.filter { selected.contains($0.id) }.count) 种"); Toggle("查看已选", isOn: $onlySelected); Button("清空") { selected.removeAll() }; Spacer() }
-            HStack { Spacer(); Button("取消") { dismiss() }.keyboardShortcut(.cancelAction); Button("预览接管范围") { dismiss(); store.prepare(Array(selected), target: RoutingRules.receiverID) }.keyboardShortcut(.defaultAction).disabled(selected.isEmpty) }
+            HStack { Spacer(); Button("取消") { dismiss() }.keyboardShortcut(.cancelAction); Button("预览接管范围") { dismiss(); store.prepare(Array(selected), target: RoutingRules.managerID) }.keyboardShortcut(.defaultAction).disabled(selected.isEmpty) }
         }.padding(24).frame(width: 790, height: 550)
     }
 }

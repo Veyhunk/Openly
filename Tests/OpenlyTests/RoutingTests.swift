@@ -29,7 +29,7 @@ import Foundation
     }
     func testSnapshotRoundTrip() throws {
         var value = LocalState()
-        value.records = [.init(id: "scheme:https", extensions: [], previousAppID: "browser", targetAppID: RoutingRules.receiverID)]
+        value.records = [.init(id: "scheme:https", extensions: [], previousAppID: "browser", targetAppID: RoutingRules.managerID)]
         let copy = try JSONDecoder().decode(LocalState.self, from: JSONEncoder().encode(value))
         XCTAssertEqual(copy.records[0].previousAppID, "browser")
     }

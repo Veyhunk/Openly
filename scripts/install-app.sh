@@ -6,7 +6,6 @@ PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 BUILD_APP="$PROJECT_DIR/.build/Openly.app"
 BUILD_BINARY="$BUILD_APP/Contents/MacOS/Openly"
 INSTALL_APP="/Applications/Openly.app"
-BATCH_RECEIVER="$HOME/Library/Application Support/Openly/Receiver.app"
 TEMP_APP="/Applications/.Openly.app.tmp.$$"
 FORCE_BUILD=0
 NO_BUILD=0
@@ -97,7 +96,7 @@ stop_all_openly_processes() {
   printf 'OPENLY_ALL_PROCESSES_CLEARED=true\n'
 }
 
-# 清理所有安装版、项目构建版和 Receiver 进程，避免旧进程继续持有旧代码和旧窗口。
+# 清理所有安装版、项目构建版和桥接进程，避免旧进程继续持有旧代码和旧窗口。
 stop_all_openly_processes
 
 rm -rf "$TEMP_APP"
@@ -110,22 +109,6 @@ rm -rf "$INSTALL_APP"
 mv "$TEMP_APP" "$INSTALL_APP"
 printf 'OPENLY_APP_REPLACED=true\n'
 
-if [ -d "$BATCH_RECEIVER/Contents" ]; then
-  atomic_receiver="$BATCH_RECEIVER/Contents/MacOS/.Openly-$$"
-  cp "$INSTALL_APP/Contents/Helpers/Openly Receiver.app/Contents/MacOS/Openly" "$atomic_receiver"
-  mv "$atomic_receiver" "$BATCH_RECEIVER/Contents/MacOS/Openly"
-  if [ -d "$INSTALL_APP/Contents/Helpers/Openly Receiver.app/Contents/Resources" ]; then
-    ditto "$INSTALL_APP/Contents/Helpers/Openly Receiver.app/Contents/Resources" "$BATCH_RECEIVER/Contents/Resources"
-  fi
-  codesign --force --deep --sign - "$BATCH_RECEIVER" >/dev/null 2>&1 || {
-    printf 'OPENLY_INSTALL_STATUS=failed\nOPENLY_ERROR=batch_receiver_resign_failed\n'
-    exit 8
-  }
-  printf 'OPENLY_BATCH_RECEIVER_UPDATED=true\n'
-else
-  printf 'OPENLY_BATCH_RECEIVER_UPDATED=false\n'
-fi
-
 bundle_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$INSTALL_APP/Contents/Info.plist" 2>/dev/null || true)"
 version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$INSTALL_APP/Contents/Info.plist" 2>/dev/null || true)"
 build="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$INSTALL_APP/Contents/Info.plist" 2>/dev/null || true)"
@@ -134,7 +117,7 @@ printf 'OPENLY_INSTALLED_VERSION=%s\n' "$version"
 printf 'OPENLY_INSTALLED_BUILD=%s\n' "$build"
 
 if [ "$NO_LAUNCH" -eq 1 ]; then
-  printf 'OPENLY_LAUNCH_ACTION=skipped\nOPENLY_PROCESS_STATUS=not_started\nOPENLY_MANUAL_PERMISSION_CHECK_REQUIRED=true\nOPENLY_PERMISSION_MESSAGE=请手动确认 Openly 与 Openly Receiver 的辅助功能权限；Chrome Profile 还需确认完全磁盘访问权限。\nOPENLY_INSTALL_STATUS=ok\n'
+  printf 'OPENLY_LAUNCH_ACTION=skipped\nOPENLY_PROCESS_STATUS=not_started\nOPENLY_MANUAL_PERMISSION_CHECK_REQUIRED=true\nOPENLY_PERMISSION_MESSAGE=请手动确认 Openly 的辅助功能权限；Chrome Profile 还需确认完全磁盘访问权限。\nOPENLY_INSTALL_STATUS=ok\n'
   exit 0
 fi
 
@@ -142,7 +125,7 @@ printf 'OPENLY_LAUNCH_ACTION=start\n'
 open "$INSTALL_APP"
 sleep 1
 if pgrep -f "$INSTALL_APP/Contents" >/dev/null 2>&1; then
-  printf 'OPENLY_PROCESS_STATUS=running\nOPENLY_MANUAL_PERMISSION_CHECK_REQUIRED=true\nOPENLY_PERMISSION_MESSAGE=请手动确认 Openly 与 Openly Receiver 的辅助功能权限；Chrome Profile 还需确认完全磁盘访问权限。\nOPENLY_INSTALL_STATUS=ok\n'
+  printf 'OPENLY_PROCESS_STATUS=running\nOPENLY_MANUAL_PERMISSION_CHECK_REQUIRED=true\nOPENLY_PERMISSION_MESSAGE=请手动确认 Openly 的辅助功能权限；Chrome Profile 还需确认完全磁盘访问权限。\nOPENLY_INSTALL_STATUS=ok\n'
 else
   printf 'OPENLY_PROCESS_STATUS=missing\nOPENLY_INSTALL_STATUS=failed\nOPENLY_ERROR=launch_process_not_found\n'
   exit 7

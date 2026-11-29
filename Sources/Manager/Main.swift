@@ -22,13 +22,11 @@ struct OpenlyMain {
     var lightweightWorkItem: DispatchWorkItem?
     var closeWindowExitOverride: Bool?
     var shuttingDown = false
-    var isReceiver: Bool { Bundle.main.bundleIdentifier == RoutingRules.receiverID || Bundle.main.object(forInfoDictionaryKey: "OpenlyReceiver") as? Bool == true }
     private var receivedOpen = false
-    private var forwardedRequests = 0
     private var startupWindowTask: Task<Void, Never>?
     var residentBackground: Bool { OpenlyPreferences.residentBackground }
     func applicationWillFinishLaunching(_ notification: Notification) {
-        NSApp.setActivationPolicy(isReceiver || !OpenlyPreferences.dockIconVisible ? .accessory : .regular)
+        NSApp.setActivationPolicy(!OpenlyPreferences.dockIconVisible ? .accessory : .regular)
         NotificationCenter.default.addObserver(self, selector: #selector(preferencesChanged), name: OpenlyPreferences.didChange, object: nil)
         NSAppleEventManager.shared().setEventHandler(self, andSelector: #selector(handleURL(_:reply:)), forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL))
     }
@@ -37,12 +35,6 @@ struct OpenlyMain {
         application(NSApp, open: [url])
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
-        if isReceiver {
-            // Older associations can still start this bundle. It only forwards open events.
-            scheduleLegacyExit()
-            return
-        }
-
         installMenus()
         configureStatusItem()
         startupWindowTask = Task { [weak self] in
@@ -52,43 +44,14 @@ struct OpenlyMain {
         }
     }
 
-    private func scheduleLegacyExit() {
-        startupWindowTask?.cancel()
-        startupWindowTask = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(350))
-            guard !Task.isCancelled, let self, self.forwardedRequests == 0 else { return }
-            NSApp.terminate(nil)
-        }
-    }
-
-    private func forwardLegacyOpen(_ urls: [URL]) {
-        startupWindowTask?.cancel()
-        forwardedRequests += 1
-        Task {
-            defer {
-                forwardedRequests -= 1
-                if forwardedRequests == 0 { scheduleLegacyExit() }
-            }
-            let embeddedManager = Bundle.main.bundleURL.deletingLastPathComponent()
-                .deletingLastPathComponent().deletingLastPathComponent()
-            let manager = Bundle(url: embeddedManager)?.bundleIdentifier == RoutingRules.managerID
-                ? embeddedManager : AssociationService.appURL(RoutingRules.managerID)
-            guard let manager else { return }
-            let config = NSWorkspace.OpenConfiguration()
-            config.activates = false
-            do { _ = try await NSWorkspace.shared.open(urls, withApplicationAt: manager, configuration: config) }
-            catch { NSApp.presentError(error) }
-        }
-    }
-
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !isReceiver { startupWindowTask?.cancel(); showManager() }
+        startupWindowTask?.cancel()
+        showManager()
         return true
     }
     func application(_ application: NSApplication, open urls: [URL]) {
         let valid = urls.filter { $0.isFileURL || ["http", "https"].contains($0.scheme?.lowercased() ?? "") }
         guard !valid.isEmpty else { return }
-        if isReceiver { forwardLegacyOpen(valid); return }
         receivedOpen = true
         startupWindowTask?.cancel()
         guard OpenlyPreferences.takeoverEnabled else {
@@ -127,7 +90,6 @@ struct OpenlyMain {
         managerWindow?.makeKeyAndOrderFront(nil); NSApp.activate()
     }
     func configureStatusItem() {
-        guard !isReceiver else { return }
         if residentBackground {
             if statusItem == nil { statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength) }
             statusItem?.button?.image = NSImage(systemSymbolName: "arrow.triangle.branch", accessibilityDescription: "Openly")
@@ -197,11 +159,6 @@ struct OpenlyMain {
     @objc func openFromStatusItem() { showManager() }
     @objc func quitOpenly() {
         shuttingDown = true
-        ReceiverService.stopImmediately()
-        for pattern in ["Openly Receiver.app/Contents/MacOS/Openly", "Library/Application Support/Openly/Receiver.app/Contents/MacOS/Openly"] {
-            let process = Process(); process.executableURL = URL(fileURLWithPath: "/usr/bin/pkill"); process.arguments = ["-TERM", "-f", pattern]
-            try? process.run(); process.waitUntilExit()
-        }
         NSApp.terminate(nil)
     }
     @objc func toggleTakeover() { OpenlyPreferences.takeoverEnabled.toggle(); configureStatusItem() }
@@ -209,7 +166,6 @@ struct OpenlyMain {
     @objc func openPreferences() { showManager(); store?.page = "偏好设置" }
     @objc func preferencesChanged() { applyActivationPolicy(); configureStatusItem() }
     func applyActivationPolicy() {
-        guard !isReceiver else { NSApp.setActivationPolicy(.accessory); return }
         let window = managerWindow
         let shouldRestoreFocus = window?.isVisible == true && window?.isKeyWindow == true
         let policy: NSApplication.ActivationPolicy = OpenlyPreferences.dockIconVisible && managerWindow != nil ? .regular : .accessory
@@ -232,9 +188,9 @@ struct OpenlyMain {
             return browser
         }
         let current = AssociationService.current(key)
-        if let record = state.records.first(where: { $0.id == key && RoutingRules.isReceiverID($0.targetAppID) }),
-           let previous = record.previousAppID, !RoutingRules.isReceiverID(previous) { return previous }
-        if !RoutingRules.isReceiverID(current) { return current }
+        if let record = state.records.first(where: { $0.id == key && RoutingRules.isOpenly($0.targetAppID) }),
+           let previous = record.previousAppID, !RoutingRules.isOpenly(previous) { return previous }
+        if !RoutingRules.isOpenly(current) { return current }
         return nil
     }
     func openOriginal(_ urls: [URL]) async {
@@ -243,7 +199,7 @@ struct OpenlyMain {
         var fallback: [URL] = []
         for url in urls {
             if let id = originalAppID(for: url, state: state), AssociationService.appURL(id) != nil { grouped[id, default: []].append(url) }
-            else if let current = currentAppID(for: url), !RoutingRules.isReceiverID(current) { fallback.append(url) }
+            else if let current = currentAppID(for: url), !RoutingRules.isOpenly(current) { fallback.append(url) }
         }
         do {
             for (id, values) in grouped {
@@ -266,7 +222,7 @@ struct OpenlyMain {
     }
     func scheduleLightweightTransition() {
         lightweightWorkItem?.cancel(); lightweightWorkItem = nil
-        guard !isReceiver, residentBackground else { applyActivationPolicy(); configureStatusItem(); return }
+        guard residentBackground else { applyActivationPolicy(); configureStatusItem(); return }
         let delay = OpenlyPreferences.lightweightDelaySeconds
         if delay <= 0 { applyActivationPolicy(); configureStatusItem(); return }
         let item = DispatchWorkItem { [weak self] in

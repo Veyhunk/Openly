@@ -47,7 +47,7 @@ final class RouterModel {
         else { key = nil }
         guard let key else { return nil }
         let current = AssociationService.current(key)
-        let fallback = localState.records.first { $0.id == key && RoutingRules.isReceiverID(current) }?.previousAppID
+        let fallback = localState.records.first { $0.id == key && RoutingRules.isOpenly(current) }?.previousAppID
         return apps.first { $0.id == (fallback ?? current) }
     }
     var advancedMode: Bool { OpenlyPreferences.advancedRoutingMode }
@@ -97,7 +97,7 @@ final class RouterModel {
             status = "首次使用，正在读取应用…"
             Task {
                 let found = await AppScanner().scanAllApps()
-                apps = found.filter { ![RoutingRules.receiverID, RoutingRules.managerID].contains($0.id) }
+                apps = found.filter { $0.id != RoutingRules.managerID }
                 updateCompatibility(); status = ""
             }
         }

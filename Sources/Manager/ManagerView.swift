@@ -92,13 +92,13 @@ struct ManagerView: View {
                 TableColumn("文件类型", value: \.id) { row in Text("." + row.id).monospaced() }.width(min: 75, ideal: 110)
                 TableColumn("说明", value: \.description).width(min: 100, ideal: 200)
                 TableColumn("默认应用", value: \.appName) { row in
-                    HStack { if RoutingRules.isReceiverID(row.appID) { Image(systemName: "arrow.triangle.branch") }; Text(row.appName) }
+                    HStack { if RoutingRules.isOpenly(row.appID) { Image(systemName: "arrow.triangle.branch") }; Text(row.appName) }
                 }.width(min: 140, ideal: 220)
                 TableColumn("分类", value: \.category).width(min: 60, ideal: 90)
             }
             .contextMenu(forSelectionType: String.self) { ids in
                 Button("更换默认应用…") { store.selected = ids; showPicker = true }.disabled(ids.isEmpty)
-                Button("交给 Openly 接管…") { store.prepare(Array(ids), target: RoutingRules.receiverID) }.disabled(ids.isEmpty)
+                Button("交给 Openly 接管…") { store.prepare(Array(ids), target: RoutingRules.managerID) }.disabled(ids.isEmpty)
                 Button("恢复修改前设置…") {
                     let types = Set(store.rows.filter { ids.contains($0.id) }.map(\.typeID))
                     store.prepareRestore(store.state.records.filter { types.contains($0.id) })
@@ -166,7 +166,7 @@ struct ManagerView: View {
                     TextField("搜索格式", text: $store.search).textFieldStyle(.roundedBorder)
                     Spacer()
                     Button("设为默认…") { showPicker = true }.disabled(store.selected.isEmpty)
-                    Button("交给 Openly 接管…") { store.prepare(Array(store.selected), target: RoutingRules.receiverID) }.disabled(store.selected.isEmpty)
+                    Button("交给 Openly 接管…") { store.prepare(Array(store.selected), target: RoutingRules.managerID) }.disabled(store.selected.isEmpty)
                 }.padding(14)
                 appTypeTable(app)
             }
@@ -192,7 +192,7 @@ struct ManagerView: View {
             }
             .contextMenu(forSelectionType: String.self) { ids in
                 Button("更换默认应用…") { store.selected = ids; showPicker = true }.disabled(ids.isEmpty)
-                Button("交给 Openly 接管…") { store.prepare(Array(ids), target: RoutingRules.receiverID) }.disabled(ids.isEmpty)
+                Button("交给 Openly 接管…") { store.prepare(Array(ids), target: RoutingRules.managerID) }.disabled(ids.isEmpty)
                 Button("恢复修改前设置…") {
                     let types = Set(store.rows.filter { ids.contains($0.id) }.map(\.typeID))
                     store.prepareRestore(store.state.records.filter { types.contains($0.id) })

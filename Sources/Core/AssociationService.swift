@@ -21,14 +21,6 @@ enum AssociationService {
     }
     static func appURL(_ id: String) -> URL? {
         if id == RoutingRules.managerID, Bundle.main.bundleIdentifier == id { return Bundle.main.bundleURL }
-        if id == RoutingRules.receiverID {
-            let embedded = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/Openly Receiver.app")
-            if FileManager.default.fileExists(atPath: embedded.path) { return embedded }
-        }
-        if id == RoutingRules.batchReceiverID {
-            let batch = StateFiles.root.appendingPathComponent("Receiver.app")
-            if FileManager.default.fileExists(atPath: batch.path) { return batch }
-        }
         return NSWorkspace.shared.urlForApplication(withBundleIdentifier: id)
     }
     static func write(_ id: String, appID: String) async throws {
@@ -42,7 +34,7 @@ enum AssociationService {
     }
     static func name(_ id: String?) -> String {
         guard let id else { return "未找到默认应用" }
-        if RoutingRules.isReceiverID(id) { return "Openly · 每次选择" }
+        if RoutingRules.isOpenly(id) { return "Openly · 每次选择" }
         guard let url = appURL(id) else { return id + "（未安装）" }
         return url.deletingPathExtension().lastPathComponent
     }

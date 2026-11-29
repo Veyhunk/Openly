@@ -9,7 +9,7 @@ import Foundation
     }
     @MainActor static func run() async throws {
         let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-        let app = ProcessInfo.processInfo.environment["OPENLY_BENCH_APP"].map { URL(fileURLWithPath: $0) } ?? root.appendingPathComponent(".build/Openly.app/Contents/Helpers/Openly Receiver.app")
+        let app = ProcessInfo.processInfo.environment["OPENLY_BENCH_APP"].map { URL(fileURLWithPath: $0) } ?? root.appendingPathComponent(".build/Openly.app")
         let appID = Bundle(url: app)?.bundleIdentifier ?? "com.openly.receiver"
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Openly-bench-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -27,7 +27,7 @@ import Foundation
             guard let value = Double(try String(contentsOf: metric, encoding: .utf8)) else { throw NSError(domain: "Missing metric", code: 2) }
             samples.append(value)
             for _ in 0..<100 where !running.isTerminated { try await Task.sleep(for: .milliseconds(50)) }
-            guard running.isTerminated else { throw NSError(domain: "Receiver did not exit", code: 3) }
+            guard running.isTerminated else { throw NSError(domain: "Openly did not exit", code: 3) }
         }
         print("process-cold cached selector appearance ms: \(samples)")
         let ordered = samples.sorted()

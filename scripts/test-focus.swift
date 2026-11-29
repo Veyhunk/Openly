@@ -21,7 +21,7 @@ import Foundation
         let data = try Data(contentsOf: output)
         let state = try JSONSerialization.jsonObject(with: data) as! [String: Any]
         print("source=\(before), receiver=\(state)")
-        guard state["active"] as? Bool == true, state["keyWindow"] as? Bool == true, state["level"] as? Int == 0 else { throw NSError(domain: "Receiver not focused at normal level", code: 1) }
+        guard state["active"] as? Bool == true, state["keyWindow"] as? Bool == true, state["level"] as? Int == 0 else { throw NSError(domain: "Openly not focused at normal level", code: 1) }
         print("PASS: Finder-origin open activates receiver and key window at normal level")
     }
 }

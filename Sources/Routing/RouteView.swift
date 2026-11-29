@@ -398,7 +398,7 @@ struct RouteView: View {
 
     func chooseOtherApp() {
         let panel = NSOpenPanel(); panel.allowedContentTypes = [.application]
-        if panel.runModal() == .OK, let url = panel.url, let id = Bundle(url: url)?.bundleIdentifier, ![RoutingRules.receiverID, RoutingRules.managerID].contains(id) {
+        if panel.runModal() == .OK, let url = panel.url, let id = Bundle(url: url)?.bundleIdentifier, id != RoutingRules.managerID {
             if !model.apps.contains(where: { $0.id == id }) { model.apps.append(.init(id: id, name: url.deletingPathExtension().lastPathComponent, path: url.path, version: nil, isSystemApp: false, supportedExtensions: [], iconPath: nil)) }
             model.selectApp(id)
         }

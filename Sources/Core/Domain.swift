@@ -71,10 +71,8 @@ struct BackupConfig: Codable, Sendable {
 }
 
 enum RoutingRules {
-    static let receiverID = "com.openly.receiver"
-    static let batchReceiverID = "com.openly.receiver.batch"
     static let managerID = "com.openly.app"
-    static func isReceiverID(_ id: String?) -> Bool { id == managerID || id == receiverID || id == batchReceiverID }
+    static func isOpenly(_ id: String?) -> Bool { id == managerID }
     static func normalize(_ ext: String) -> String { ext.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: ".")).lowercased() }
     static func typeID(_ ext: String) -> String? {
         let ext = normalize(ext)
@@ -99,7 +97,7 @@ enum RoutingRules {
         guard config.associations.count <= 10000 else { throw OpenlyError("配置条目过多") }
     }
     static func recoveryTarget(record: AssociationRecord, current: String?) -> String? {
-        (current == record.targetAppID || (isReceiverID(current) && isReceiverID(record.targetAppID))) ? record.previousAppID : current
+        current == record.targetAppID ? record.previousAppID : current
     }
 }
 

@@ -3,14 +3,14 @@
 ## 启动与进程清理
 
 - 每次安装、启动、UI 验证或重新编译后启动前，先完全退出所有 Openly 相关进程和窗口。
-- 清理范围包括 `/Applications/Openly.app`、项目 `.build/Openly.app`、批处理 Receiver、主程序内嵌 Receiver 及其桥接进程。
+- 清理范围包括 `/Applications/Openly.app`、项目 `.build/Openly.app`及其浏览器桥接进程。
 - 清理后必须确认进程列表为空，再启动唯一一个目标构建；不得让旧进程继续持有旧版本代码或旧路由窗口。
 - 安装脚本必须在启动前完成清理，并在无法清零时失败退出。
 
 ## 权限与自动验收
 
 - 辅助功能和完全磁盘访问权限由用户在系统设置中手动授权，AI 不能代替用户修改 TCC。
-- 进行窗口聚焦、Receiver 接管、Chrome/Edge Profile、浏览器已有窗口或标签组验收前，先提示用户确认：主程序 Openly、Openly Receiver 的辅助功能权限，以及 Chromium Profile 所需的完全磁盘访问权限。
+- 进行窗口聚焦、文件或链接接管、Chrome/Edge Profile、浏览器已有窗口或标签组验收前，先提示用户确认：Openly 的辅助功能权限，以及 Chromium Profile 所需的完全磁盘访问权限。
 - 用户未完成手动授权时，只执行构建、静态检查和不依赖 TCC 的自动化测试，并明确说明窗口/浏览器验收未完成。
 - 每次安装完成都输出人工权限检查提示，不能把 Terminal 或其他进程的权限状态当成 Openly 的权限状态。
 - 窗口或浏览器列表异常时，先在干净重启后收集 `log show --last 5m --style compact --predicate 'subsystem == "com.openly.app" && (category == "windows" || category == "browser")'`，再根据 AX 错误码、PID、返回数量和标题判断；不能只凭界面卡片猜测数据来源。
