@@ -133,6 +133,23 @@ import Foundation
         XCTAssertEqual(group.browserWindowID, 10)
     }
 
+    func testBrowserWindowSourcesPreferExtensionThenAutomationThenAX() {
+        let standard = RouteOption.standard
+        let extensionWindow = RouteOption(id: "extension", section: "Work", title: "Window", mode: "browserWindow", browserWindowID: 9)
+        let automation = RouteOption(id: "automation", section: "Native", title: "Window", mode: "scriptBrowserWindow",
+                                     scriptWindow: .init(id: 9, title: "Window", processID: 10))
+        let fallback = RouteOption(id: "ax", section: "AX", title: "Window", mode: "browserAXWindow", windowToken: UUID())
+
+        XCTAssertEqual(RouterModel.prioritizedBrowserOptions([standard], automation: [], fallback: [fallback], canMatchIDs: false),
+                       [standard, fallback])
+        XCTAssertEqual(RouterModel.prioritizedBrowserOptions([standard], automation: [automation], fallback: [fallback], canMatchIDs: false),
+                       [standard, automation])
+        XCTAssertEqual(RouterModel.prioritizedBrowserOptions([standard, extensionWindow], automation: [automation], fallback: [fallback], canMatchIDs: true),
+                       [standard, extensionWindow])
+        XCTAssertEqual(RouterModel.prioritizedBrowserOptions([standard, extensionWindow], automation: [automation], fallback: [fallback], canMatchIDs: false),
+                       [standard, extensionWindow, automation])
+    }
+
     func testCorruptStateIsPreserved() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Openly-corrupt-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -253,6 +270,7 @@ func XCTAssertThrowsError<T>(_ expression: @autoclosure () throws -> T) { do { _
         try tests.testCorruptStateIsPreserved()
         try tests.testAppGridDefaultsToSupportedApps()
         tests.testBrowserCardsEnumerateProfilesWindowsAndGroups()
-        print("PASS: 19 routing, recovery, import, isolation and queue checks")
+        tests.testBrowserWindowSourcesPreferExtensionThenAutomationThenAX()
+        print("PASS: 20 routing, recovery, import, isolation and queue checks")
     }
 }

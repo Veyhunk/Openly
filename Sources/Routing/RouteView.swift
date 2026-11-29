@@ -385,7 +385,7 @@ struct RouteView: View {
     }
 
     private var automationBrowsers: [AppInfo] {
-        model.candidates.filter { BrowserAutomation.supports($0.id) }
+        model.candidates.filter { RouterModel.supportsBrowserWindows($0.id) }
     }
 
     private var browserWindowsButton: some View {
@@ -423,6 +423,14 @@ struct RouteView: View {
                                 }
                             }
                         }.frame(maxHeight: 280)
+                    }
+                    if sections.contains(where: { $0.id == "ax-windows" }) {
+                        Text("辅助功能会先激活所选窗口，再由浏览器按默认方式打开。")
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
+                    if sections.isEmpty, model.browserAXTargets[app.id]?.needsPermission == true {
+                        Text("授权辅助功能后可尝试读取和激活浏览器窗口。")
+                            .font(.callout).foregroundStyle(.secondary)
                     }
                     if model.details[app.id]?.loading == true {
                         ProgressView("读取浏览器身份…").controlSize(.small)
@@ -567,7 +575,7 @@ struct RouteView: View {
                         VStack(alignment: .leading, spacing: 3) {
                             ForEach(sections(for: app), id: \.id) { section in
                                 HStack(alignment: .top, spacing: 6) {
-                                    if BrowserService.isChromium(app.id) || section.id == "native-windows" {
+                                    if BrowserService.isChromium(app.id) || ["native-windows", "ax-windows"].contains(section.id) {
                                         Text(section.title).font(.caption).frame(width: 65, alignment: .leading)
                                     }
                                     optionGrid(section.options, app: app)
@@ -594,13 +602,15 @@ struct RouteView: View {
     private func sections(for app: AppInfo, windowsOnly: Bool = false) -> [OptionSection] {
         var results: [OptionSection] = []
         for option in model.options(for: app) {
-            if windowsOnly && option.scriptWindow == nil && (option.browserWindowID == nil || option.groupID != nil) {
+            if windowsOnly && option.scriptWindow == nil && option.mode != "browserAXWindow"
+                && (option.browserWindowID == nil || option.groupID != nil) {
                 continue
             }
             let key: String
             switch option.mode {
             case "temporary": key = "temporary"
             case "scriptBrowserWindow": key = "native-windows"
+            case "browserAXWindow": key = "ax-windows"
             default: key = option.profile
             }
             if let index = results.firstIndex(where: { $0.id == key }) { results[index].options.append(option) }
@@ -660,9 +670,12 @@ struct RouteView: View {
                 Button("设置浏览器扩展…") { model.onShowBrowserSettings?() }.buttonStyle(.link)
             }
         }
-        if let automation = model.automationTargets[app.id] {
-            if let message = automation.message { Text(message).font(.caption).foregroundStyle(.secondary) }
-
+        if let automation = model.automationTargets[app.id], let message = automation.message {
+            Text(message).font(.caption).foregroundStyle(.secondary)
+        }
+        if model.browserAXTargets[app.id]?.needsPermission == true,
+           !model.options(for: app).contains(where: { $0.browserWindowID != nil || $0.scriptWindow != nil }) {
+            Button("辅助功能权限…") { model.onShowPermissions?() }.buttonStyle(.link)
         }
     }
 

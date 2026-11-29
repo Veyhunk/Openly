@@ -26,6 +26,11 @@ struct BrowserAutomationTargets {
     var canRequest = false
 }
 
+struct BrowserAXTargets {
+    var options: [RouteOption] = []
+    var needsPermission = false
+}
+
 @MainActor @Observable
 final class RouterModel {
     private(set) var queue = OpenQueue(grouped: OpenlyPreferences.routing.autoGroup)
@@ -40,6 +45,7 @@ final class RouterModel {
     private(set) var settings = OpenlyPreferences.routing
     private(set) var details: [String: AppTargetDetails] = [:]
     private(set) var automationTargets: [String: BrowserAutomationTargets] = [:]
+    private(set) var browserAXTargets: [String: BrowserAXTargets] = [:]
     private(set) var busy = false
     private(set) var loadingApps = false
     private(set) var error: String?
@@ -427,17 +433,47 @@ final class RouterModel {
             ? [RouteOption(id: "temporary", section: "临时会话", title: "默认", mode: "temporary")]
             : [.standard])
         let native = automationTargets[app.id]?.options ?? []
-        guard BrowserService.isChromium(app.id),
-              NSRunningApplication.runningApplications(withBundleIdentifier: app.id).count == 1 else {
-            return standard + native
+        let fallback = browserAXTargets[app.id]?.options ?? []
+        let canMatchIDs = !native.isEmpty && BrowserService.isChromium(app.id)
+            && NSRunningApplication.runningApplications(withBundleIdentifier: app.id).count == 1
+        return Self.prioritizedBrowserOptions(standard, automation: native, fallback: fallback, canMatchIDs: canMatchIDs)
+    }
+
+    static func supportsBrowserWindows(_ appID: String) -> Bool {
+        BrowserService.isChromium(appID) || appID == BrowserAutomation.safariID
+    }
+
+    static func prioritizedBrowserOptions(_ standard: [RouteOption], automation: [RouteOption],
+                                          fallback: [RouteOption], canMatchIDs: Bool) -> [RouteOption] {
+        let extensionIDs = Set(standard.compactMap(\.browserWindowID))
+        if extensionIDs.isEmpty && automation.isEmpty { return standard + fallback }
+        let native = automation.filter { option in
+            guard canMatchIDs, let window = option.scriptWindow else { return true }
+            return !extensionIDs.contains(Int(window.id))
         }
-        // Chromium uses the same session window ID in Apple Events and the extension.
-        // Only deduplicate while the extension and Apple Events can refer to one process.
-        let profileWindowIDs = Set(standard.compactMap(\.browserWindowID))
-        return standard + native.filter { option in
-            guard let window = option.scriptWindow else { return true }
-            return !profileWindowIDs.contains(Int(window.id))
+        return standard + native
+    }
+
+    private func loadBrowserAXIfNeeded(for appID: String) {
+        guard Self.supportsBrowserWindows(appID), browserAXTargets[appID] == nil,
+              automationTargets[appID]?.options.isEmpty != false,
+              details[appID]?.options.contains(where: { $0.browserWindowID != nil }) != true,
+              !NSRunningApplication.runningApplications(withBundleIdentifier: appID).isEmpty else { return }
+        let trusted = WindowAccess.trusted
+        lastAccessibilityTrust = trusted
+        guard trusted else {
+            browserAXTargets[appID] = BrowserAXTargets(needsPermission: true)
+            return
         }
+        let options = WindowAccess.windows(appID: appID).map { window in
+            let token = UUID()
+            windows[token] = window
+            return RouteOption(id: token.uuidString, section: "辅助功能窗口",
+                               title: "尝试打开·" + window.title,
+                               detail: "先激活窗口，再由浏览器按默认方式打开",
+                               mode: "browserAXWindow", windowToken: token)
+        }
+        browserAXTargets[appID] = BrowserAXTargets(options: options)
     }
 
     func loadBrowserAutomation(for appID: String, requested: Bool = false) {
@@ -471,8 +507,11 @@ final class RouterModel {
     func refreshTargetsIfAccessibilityChanged() {
         guard advancedMode, let lastAccessibilityTrust, lastAccessibilityTrust != WindowAccess.trusted else { return }
         self.lastAccessibilityTrust = WindowAccess.trusted
+        let affected = Set(browserAXTargets.keys)
         invalidateTargets()
-        if layout == .horizontal, let app = visibleApp { loadTargets(for: app) }
+        for app in candidates where affected.contains(app.id) || app.id == visibleApp?.id {
+            loadTargets(for: app)
+        }
     }
 
     func loadTargets(for app: AppInfo) {
@@ -481,7 +520,12 @@ final class RouterModel {
         details[app.id] = AppTargetDetails(options: preliminary, loading: true)
         let id = app.id
         targetTasks[id] = Task {
-            defer { if !Task.isCancelled { targetTasks[id] = nil } }
+            defer {
+                if !Task.isCancelled {
+                    loadBrowserAXIfNeeded(for: id)
+                    targetTasks[id] = nil
+                }
+            }
             loadBrowserAutomation(for: id)
             if id == BrowserAutomation.safariID {
                 var options: [RouteOption] = [.standard]
@@ -581,6 +625,7 @@ final class RouterModel {
         targetTasks = [:]
         details = [:]
         automationTargets = [:]
+        browserAXTargets = [:]
     }
 
     private func isVSCode(_ id: String) -> Bool {
@@ -745,11 +790,11 @@ final class RouterModel {
             _ = try await BrowserBridge.request(app: app, profile: option.profile, extensionID: extensionID, payload: payload)
             return
         }
-        if BrowserService.isChromium(app.id) && option.mode != "workspace" {
+        if BrowserService.isChromium(app.id), option.mode != "workspace", option.mode != "browserAXWindow" {
             try BrowserService.launch(app: app, profile: option.profile, mode: option.mode, urls: urls)
             return
         }
-        if option.mode == "window" {
+        if option.mode == "window" || option.mode == "browserAXWindow" {
             guard let token = option.windowToken, let window = windows[token] else { throw OpenlyError("请重新选择窗口") }
             try await WindowAccess.focus(window)
         }
@@ -761,7 +806,7 @@ final class RouterModel {
         }
         if option.mode == "new" { try await WindowAccess.createWindow(appID: app.id) }
         let config = NSWorkspace.OpenConfiguration()
-        config.activates = true
+        config.activates = option.mode != "browserAXWindow"
         _ = try await NSWorkspace.shared.open(urls, withApplicationAt: URL(fileURLWithPath: app.path), configuration: config)
     }
 
