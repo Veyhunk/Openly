@@ -99,13 +99,22 @@ final class AppStore {
 
     func prepareCancelTakeover(_ rows: [FileTypeRow]) {
         let byType = Dictionary(grouping: rows.filter { RoutingRules.isOpenly($0.appID) }, by: \.typeID)
-        let records = byType.keys.sorted().map { id in
-            state.records.first { $0.id == id } ?? AssociationRecord(
-                id: id, extensions: byType[id, default: []].map(\.id),
-                previousAppID: nil, targetAppID: RoutingRules.managerID
+        restoring = true
+        plan = byType.keys.sorted().compactMap { id in
+            let current = AssociationService.current(id)
+            guard RoutingRules.isOpenly(current) else { return nil }
+            let record = state.records.first { $0.id == id }
+            let target = record?.previousAppID ?? ""
+            let canRestore = !target.isEmpty && !RoutingRules.isOpenly(target) && AssociationService.appURL(target) != nil
+            return PlannedChange(
+                id: id, extensions: record?.extensions ?? byType[id, default: []].map(\.id),
+                previousAppID: current, targetAppID: target,
+                issue: canRestore ? nil : "请先为此类型设置可用的默认 App",
+                restoresConfiguredDefault: true
             )
         }
-        prepareRestore(records)
+        guard !plan.isEmpty else { error = "所选后缀的接管状态已改变，请刷新后重试"; return }
+        presentPlan()
     }
 
     func prepareWeb() {
@@ -164,7 +173,7 @@ final class AppStore {
                 }
                 // 在系统写入前持久化恢复信息，即使中断也保留恢复入口。
                 if !restoring {
-                    if !state.records.contains(where: { $0.id == change.id && $0.targetAppID == change.targetAppID }) {
+                    if RoutingRules.isOpenly(targetAppID) || !state.records.contains(where: { $0.id == change.id && $0.targetAppID == change.targetAppID }) {
                         let prior = state.records.first { $0.id == change.id }
                         let recovery = RoutingRules.isOpenly(before) ? prior?.previousAppID : before
                         state.records.removeAll { $0.id == change.id }

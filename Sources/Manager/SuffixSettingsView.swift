@@ -84,8 +84,9 @@ struct SuffixSettingsView: View {
                         .disabled(visibleRows.isEmpty)
                     Text("已选 \(selectedRows.count) 项").font(.caption).foregroundStyle(.secondary)
                     Spacer()
-                    Menu("更改所选") {
-                        Button("指定默认 App…") { showPicker = true }
+                    Button("设置默认 App…") { showPicker = true }
+                        .disabled(selectedRows.isEmpty || store.busy)
+                    Menu("接管状态") {
                         Button("交给 Openly 接管…") {
                             store.prepare(selectedRows.filter { !RoutingRules.isOpenly($0.appID) }.map(\.id), target: RoutingRules.managerID)
                         }.disabled(!selectedRows.contains { !RoutingRules.isOpenly($0.appID) })

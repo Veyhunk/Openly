@@ -54,6 +54,7 @@ struct PlannedChange: Identifiable, Sendable {
     var targetAppID: String
     var issue: String?
     var changesFallbackOnly = false
+    var restoresConfiguredDefault = false
     var label: String { id.hasPrefix("scheme:") ? String(id.dropFirst(7)).uppercased() : extensions.map { "." + $0 }.joined(separator: ", ") }
 }
 

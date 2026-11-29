@@ -111,7 +111,7 @@ struct PlanView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(store.restoring ? "预览恢复范围" : "预览更改范围").font(.title2)
+            Text(store.plan.contains(where: \.restoresConfiguredDefault) ? "取消接管并恢复默认 App" : store.restoring ? "预览恢复范围" : "预览更改范围").font(.title2)
             if hasSystemWrites {
                 Text(AssociationService.requiresPerTypeConfirmation ? "macOS 将按类型确认关联，完成后 Openly 会逐项核验。" : "确认后 Openly 会写入系统关联并逐项核验。")
                     .foregroundStyle(.secondary)
@@ -132,7 +132,7 @@ struct PlanView: View {
                             if let issue = change.issue { Text(issue).foregroundStyle(.red) }
                         }
                         Spacer()
-                        if !store.busy {
+                        if !store.busy && !change.restoresConfiguredDefault && !RoutingRules.isOpenly(change.targetAppID) {
                             Menu("更改目标") {
                                 ForEach(store.apps) { app in Button(app.name) {
                                     if let i = store.plan.firstIndex(where: { $0.id == change.id }) {
