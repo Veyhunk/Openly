@@ -32,7 +32,9 @@ private struct BrowserProfileDiagnostics: View {
     @NativeState private var profiles: BrowserProfileReadResult?
     @NativeState private var checks: [String: Check] = [:]
     @NativeState private var extensionID = ""
-    @NativeState private var installingProfileID: String?
+    @NativeState private var installingProfileName: String?
+    @NativeState private var preparingInstall = false
+    @NativeState private var manualNavigation = false
 
     private var normalizedID: String { extensionID.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -65,9 +67,17 @@ private struct BrowserProfileDiagnostics: View {
                 }
                 Text(BrowserBridge.connectionHint(appID: browser.rawValue, extensionID: store.state.bridgeIDs[browser.rawValue]))
                     .font(.caption).foregroundStyle(.secondary)
-                if let installingProfileID {
-                    Text("已为 \(installingProfileID) 打开管理页。开启「开发者模式」并选择「加载已解压的扩展程序」，按 ⇧⌘G 粘贴已复制的路径。加载完成后，连接扩展并刷新这个账号。")
+                if let installingProfileName {
+                    if manualNavigation {
+                        Text("请在 \(installingProfileName) 的地址栏打开 \(browser.extensionsPage.absoluteString)。")
+                            .font(.callout).foregroundStyle(.secondary)
+                        Button("复制扩展页地址") { BrowserBridge.copyToClipboard(browser.extensionsPage.absoluteString) }
+                    }
+                    Text("在 \(installingProfileName) 的扩展管理页开启「开发者模式」，选择「加载已解压的扩展程序」。按 ⇧⌘G 粘贴路径，加载完成后连接扩展并刷新这个账号。")
                         .font(.callout).foregroundStyle(.secondary)
+                    Button("复制扩展文件夹路径") {
+                        if let folder = BrowserBridge.extensionFolder { BrowserBridge.copyToClipboard(folder.path) }
+                    }
                 }
                 if let profiles {
                     if profiles.state == .denied {
@@ -106,7 +116,7 @@ private struct BrowserProfileDiagnostics: View {
                         .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
                 }
                 Spacer()
-                Button("安装扩展…") { install(for: profile, app: app) }
+                Button("安装扩展…") { Task { await install(for: profile) } }.disabled(preparingInstall)
                 Button("刷新状态与窗口", systemImage: "arrow.clockwise") {
                     guard let id = connectedID else { return }
                     check(profile, app: app, extensionID: id)
@@ -150,16 +160,13 @@ private struct BrowserProfileDiagnostics: View {
         profiles = result
     }
 
-    private func install(for profile: BrowserProfile, app: AppInfo) {
-        guard let folder = BrowserBridge.extensionFolder else {
-            store.error = "找不到随 Openly 附带的扩展，请使用完整的 Openly.app。"
-            return
-        }
+    private func install(for profile: BrowserProfile) async {
+        preparingInstall = true
+        defer { preparingInstall = false }
         do {
-            try BrowserService.launch(app: app, profile: profile.id, mode: "default", urls: [browser.extensionsPage])
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(folder.path, forType: .string)
-            installingProfileID = profile.name
+            let opened = try await BrowserBridge.prepareExtensionInstallation(browser: browser, profile: profile.id)
+            installingProfileName = profile.name
+            manualNavigation = !opened
         } catch { store.error = error.localizedDescription }
     }
 

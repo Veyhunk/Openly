@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import CoreGraphics
 
 struct AppWindow: Identifiable {
     let id: Int
@@ -53,12 +54,16 @@ struct AppWindow: Identifiable {
     }
     static func newWindowAction(appID: String) -> AXUIElement? {
         guard trusted, let running = NSRunningApplication.runningApplications(withBundleIdentifier: appID).first else { return nil }
-        let app = AXUIElementCreateApplication(running.processIdentifier)
-            AXUIElementSetMessagingTimeout(app, 0.2)
+        return menuAction(pid: running.processIdentifier,
+                          names: ["New Window", "新建窗口", "新窗口", "新增視窗", "新增窗口"])
+    }
+
+    private static func menuAction(pid: pid_t, names: Set<String>, leafOnly: Bool = false) -> AXUIElement? {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.2)
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(app, kAXMenuBarAttribute as CFString, &value) == .success, let value else { return nil }
         let menu = unsafeDowncast(value, to: AXUIElement.self)
-        let names: Set<String> = ["New Window", "新建窗口", "新窗口", "新增視窗", "新增窗口"]
         var visits = 0
         func find(_ element: AXUIElement, depth: Int) -> AXUIElement? {
             visits += 1
@@ -66,14 +71,71 @@ struct AppWindow: Identifiable {
             var title: CFTypeRef?, enabled: CFTypeRef?, children: CFTypeRef?
             AXUIElementCopyAttributeValue(element, kAXTitleAttribute as CFString, &title)
             AXUIElementCopyAttributeValue(element, kAXEnabledAttribute as CFString, &enabled)
-            if let title = title as? String, names.contains(title), enabled as? Bool == true { return element }
-            if AXUIElementCopyAttributeValue(element, kAXChildrenAttribute as CFString, &children) == .success, let items = children as? [AXUIElement] {
-                for item in items { if let result = find(item, depth: depth + 1) { return result } }
+            let items = AXUIElementCopyAttributeValue(element, kAXChildrenAttribute as CFString, &children) == .success
+                ? (children as? [AXUIElement] ?? []) : []
+            if (!leafOnly || items.isEmpty), let title = title as? String, names.contains(title), enabled as? Bool == true {
+                return element
+            }
+            for item in items {
+                if let result = find(item, depth: depth + 1) { return result }
             }
             return nil
         }
         return find(menu, depth: 0)
     }
+    static func focusedBrowserWindow(appID: String) -> (pid: pid_t, element: AXUIElement)? {
+        guard trusted, let running = NSWorkspace.shared.frontmostApplication,
+              running.bundleIdentifier == appID else { return nil }
+        let app = AXUIElementCreateApplication(running.processIdentifier)
+        AXUIElementSetMessagingTimeout(app, 0.25)
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &value) == .success,
+              let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+        return (running.processIdentifier, unsafeDowncast(value, to: AXUIElement.self))
+    }
+
+    static func openBrowserExtensionsPage(_ address: URL, pid: pid_t) async -> Bool {
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return false }
+        let titles: Set<String> = ["Manage Extensions", "Extensions", "管理扩展程序", "扩展程序", "管理擴充功能", "擴充功能", "管理延伸模組", "延伸模組", "管理扩展", "扩展"]
+        if let item = menuAction(pid: pid, names: titles, leafOnly: true),
+           NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+           AXUIElementPerformAction(item, kAXPressAction as CFString) == .success { return true }
+
+        // Open the fixed management address through the browser's own address bar.
+        guard CGPreflightPostEventAccess(), forwardKey(17, flags: .maskCommand, to: pid) else { return false } // ⌘T
+        try? await Task.sleep(for: .milliseconds(140))
+        guard !Task.isCancelled, forwardKey(37, flags: .maskCommand, to: pid),
+              forwardKey(0, text: address.absoluteString, to: pid) else { return false } // ⌘L
+        return forwardKey(36, to: pid) // Return
+    }
+
+    private static func forwardKey(_ code: CGKeyCode, flags: CGEventFlags = [], text: String? = nil, to pid: pid_t) -> Bool {
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+              let down = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true),
+              let up = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: false) else { return false }
+        down.flags = flags
+        up.flags = flags
+        if let text {
+            let characters = Array(text.utf16)
+            down.keyboardSetUnicodeString(stringLength: characters.count, unicodeString: characters)
+            up.keyboardSetUnicodeString(stringLength: characters.count, unicodeString: characters)
+        }
+        down.postToPid(pid)
+        up.postToPid(pid)
+        return true
+    }
+
+    static func browserWindowsForInstallation(appID: String) -> [AXUIElement] {
+        guard trusted else { return [] }
+        return NSRunningApplication.runningApplications(withBundleIdentifier: appID).flatMap { running -> [AXUIElement] in
+            let app = AXUIElementCreateApplication(running.processIdentifier)
+            AXUIElementSetMessagingTimeout(app, 0.25)
+            var value: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value) == .success else { return [] }
+            return value as? [AXUIElement] ?? []
+        }
+    }
+
     static func createWindow(appID: String) async throws {
         let before = windows(appID: appID)
         guard let action = newWindowAction(appID: appID) else { throw OpenlyError("应用当前没有可用的新窗口动作") }

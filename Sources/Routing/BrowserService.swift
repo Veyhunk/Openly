@@ -146,6 +146,42 @@ struct BrowserBridgeOpenError: LocalizedError {
         return folder
     }
 
+    static func copyToClipboard(_ value: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(value, forType: .string)
+    }
+
+    static func prepareExtensionInstallation(browser: ExtensionBrowser, profile: String? = nil) async throws -> Bool {
+        guard let folder = extensionFolder else {
+            throw OpenlyError("找不到随 Openly 附带的扩展文件夹，请使用完整的 Openly.app。")
+        }
+        guard let url = AssociationService.appURL(browser.rawValue) else {
+            throw OpenlyError("找不到 \(browser.name)，请先安装浏览器。")
+        }
+        let previous = profile == nil ? [] : WindowAccess.browserWindowsForInstallation(appID: browser.rawValue)
+        if let profile {
+            let app = AppInfo(id: browser.rawValue, name: browser.name, path: url.path, version: nil,
+                              isSystemApp: false, supportedExtensions: [], iconPath: nil)
+            // Browser startup can reject internal URLs. Open the requested profile with an allowed blank tab.
+            try BrowserService.launch(app: app, profile: profile, mode: "new", urls: [URL(string: "about:blank")!])
+        } else {
+            let configuration = NSWorkspace.OpenConfiguration()
+            configuration.activates = true
+            _ = try await NSWorkspace.shared.openApplication(at: url, configuration: configuration)
+        }
+        copyToClipboard(folder.path)
+        guard WindowAccess.trusted else { return false }
+
+        for _ in 0..<30 {
+            if let focused = WindowAccess.focusedBrowserWindow(appID: browser.rawValue),
+               !previous.contains(where: { CFEqual($0, focused.element) }) {
+                return await WindowAccess.openBrowserExtensionsPage(browser.extensionsPage, pid: focused.pid)
+            }
+            try await Task.sleep(for: .milliseconds(120))
+        }
+        return false
+    }
+
     static func validExtensionID(_ id: String) -> Bool { id.count == 32 && id.allSatisfy { ("a"..."p").contains(String($0)) } }
     static func hostManifestURL(_ appID: String) -> URL {
         BrowserService.dataRoot(appID).appendingPathComponent("NativeMessagingHosts/com.openly.bridge.json")

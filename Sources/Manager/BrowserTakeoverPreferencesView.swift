@@ -6,6 +6,8 @@ struct BrowserTakeoverPreferencesView: View {
     @NativeState private var browser = ExtensionBrowser.chrome
     @NativeState private var extensionID = ""
     @NativeState private var showInstallSteps = false
+    @NativeState private var preparingInstall = false
+    @NativeState private var manualNavigation = false
 
     private var normalizedID: String { extensionID.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var validID: Bool { BrowserBridge.validExtensionID(normalizedID) }
@@ -24,17 +26,21 @@ struct BrowserTakeoverPreferencesView: View {
                 }.disabled(store.busy)
             }
             Section("已打开的窗口和标签组") {
-                Text("浏览器扩展让 Openly 读取 (browser.name) 中已打开的窗口和标签组，并把链接送到你选定的位置。普通网页接管和默认打开方式无需安装扩展。")
+                Text("浏览器扩展让 Openly 读取 \(browser.name) 中已打开的窗口和标签组，并把链接送到你选定的位置。普通网页接管和默认打开方式无需安装扩展。")
                     .foregroundStyle(.secondary)
                 Picker("浏览器", selection: $browser) {
                     ForEach(ExtensionBrowser.allCases, id: \.self) { Text($0.name).tag($0) }
                 }
                 LabeledContent("连接状态", value: BrowserBridge.connectionHint(appID: browser.rawValue, extensionID: store.state.bridgeIDs[browser.rawValue]))
                 Button("安装扩展…", systemImage: "arrow.down.app") {
-                    showInstallSteps = true
                     Task { await prepareInstallation(for: browser) }
-                }
+                }.disabled(preparingInstall)
                 if showInstallSteps {
+                    if manualNavigation {
+                        Text("请在浏览器地址栏打开 \(browser.extensionsPage.absoluteString)。授权辅助功能后，Openly 可以直接调用浏览器菜单。")
+                            .font(.callout).foregroundStyle(.secondary)
+                        Button("复制扩展页地址") { BrowserBridge.copyToClipboard(browser.extensionsPage.absoluteString) }
+                    }
                     VStack(alignment: .leading, spacing: 6) {
                         Text("1. 在浏览器的扩展管理页开启「开发者模式」。")
                         Text("2. 选择「加载已解压的扩展程序」，在文件选取窗口按 ⇧⌘G，再粘贴已复制的路径。")
@@ -42,8 +48,13 @@ struct BrowserTakeoverPreferencesView: View {
                     }
                     .font(.callout)
                     .foregroundStyle(.secondary)
-                    Button("在 Finder 中显示扩展文件夹") {
-                        if let extensionFolder { NSWorkspace.shared.activateFileViewerSelecting([extensionFolder]) }
+                    HStack {
+                        Button("复制扩展文件夹路径") {
+                            if let extensionFolder { BrowserBridge.copyToClipboard(extensionFolder.path) }
+                        }
+                        Button("在 Finder 中显示扩展文件夹") {
+                            if let extensionFolder { NSWorkspace.shared.activateFileViewerSelecting([extensionFolder]) }
+                        }
                     }.disabled(extensionFolder == nil)
                 }
                 TextField("扩展 ID", text: $extensionID, prompt: Text("从浏览器扩展管理页复制"))
@@ -70,23 +81,15 @@ struct BrowserTakeoverPreferencesView: View {
     }
 
     private func prepareInstallation(for browser: ExtensionBrowser) async {
-        guard let extensionFolder else {
-            store.error = "找不到随 Openly 附带的扩展文件夹，请使用完整的 Openly.app。"
-            return
-        }
-        guard let browserURL = AssociationService.appURL(browser.rawValue) else {
-            store.error = "找不到 (browser.name)，请先安装浏览器。"
-            return
-        }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(extensionFolder.path, forType: .string)
+        preparingInstall = true
+        defer { preparingInstall = false }
         do {
-            let configuration = NSWorkspace.OpenConfiguration()
-            configuration.activates = true
-            _ = try await NSWorkspace.shared.open([browser.extensionsPage], withApplicationAt: browserURL, configuration: configuration)
-        } catch {
-            store.error = "未能打开扩展管理页。请在 (browser.name) 地址栏输入 (browser.extensionsPage.absoluteString)，再按安装步骤操作。"
-        }
+            let opened = try await BrowserBridge.prepareExtensionInstallation(browser: browser)
+            if self.browser == browser {
+                showInstallSteps = true
+                manualNavigation = !opened
+            }
+        } catch { store.error = error.localizedDescription }
     }
 
     private func connect() {
