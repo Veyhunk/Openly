@@ -3,9 +3,16 @@ import AppKit
 
 struct ManagerView: View {
     @Bindable var store: AppStore
+    @NativeState private var columnVisibility: NavigationSplitViewVisibility = .all
+
+    private var sidebarHidden: Bool { columnVisibility == .detailOnly }
+
+    private func toggleSidebar() {
+        withAnimation { columnVisibility = sidebarHidden ? .all : .detailOnly }
+    }
 
     var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columnVisibility) {
             List(selection: $store.page) {
                 Section("设置") {
                     Label("通用", systemImage: "gearshape").tag("通用")
@@ -21,6 +28,7 @@ struct ManagerView: View {
             .listStyle(.sidebar)
             .focusEffectDisabled()
             .navigationSplitViewColumnWidth(min: 150, ideal: 175, max: 210)
+            .toolbar(removing: .sidebarToggle)
         } detail: {
             VStack(spacing: 0) {
                 switch store.page {
@@ -46,8 +54,14 @@ struct ManagerView: View {
         }
         .controlSize(.large)
         .toolbar {
+            ToolbarItem(placement: .navigation) {
+                Button(sidebarHidden ? "显示侧栏" : "隐藏侧栏", systemImage: "sidebar.left", action: toggleSidebar)
+                    .labelStyle(.iconOnly)
+                    .help(sidebarHidden ? "显示侧栏" : "隐藏侧栏")
+                    .keyboardShortcut("s", modifiers: [.command, .control])
+            }
             if store.page == "后缀管理" {
-                ToolbarItem {
+                ToolbarItem(placement: .primaryAction) {
                     Button("刷新", systemImage: "arrow.clockwise") { Task { await store.refresh() } }
                         .disabled(store.loading || store.busy)
                 }
