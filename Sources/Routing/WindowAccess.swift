@@ -7,11 +7,20 @@ struct AppWindow: Identifiable {
     let title: String
     let element: AXUIElement
     let pid: pid_t
+    let fromWindowMenu: Bool
+
+    init(id: Int, title: String, element: AXUIElement, pid: pid_t, fromWindowMenu: Bool = false) {
+        self.id = id
+        self.title = title
+        self.element = element
+        self.pid = pid
+        self.fromWindowMenu = fromWindowMenu
+    }
 }
 @MainActor enum WindowAccess {
     static var trusted: Bool { AXIsProcessTrusted() }
     static func openSettings() { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!) }
-    static func windows(appID: String) -> [AppWindow] {
+    static func windows(appID: String, includeEditorMenu: Bool = false) -> [AppWindow] {
         var result: [AppWindow] = []
         let runningApps = NSRunningApplication.runningApplications(withBundleIdentifier: appID)
         OpenlyLog.windows.info("AX query start appID=\(appID, privacy: .public) trusted=\(trusted, privacy: .public) processes=\(runningApps.count, privacy: .public)")
@@ -51,9 +60,48 @@ struct AppWindow: Identifiable {
                 OpenlyLog.windows.info("AX window accepted appID=\(appID, privacy: .public) pid=\(running.processIdentifier, privacy: .public) title=\(normalizedTitle, privacy: .public) subrole=\(String(describing: subrole), privacy: .public)")
                 result.append(.init(id: result.count, title: normalizedTitle, element: window, pid: running.processIdentifier))
             }
+            if includeEditorMenu {
+                let pid = running.processIdentifier
+                let known = Set(result.filter { $0.pid == pid }.map(\.title))
+                let menuItems = editorWindowMenuItems(for: app)
+                let counts = Dictionary(grouping: menuItems, by: \.title)
+                for item in menuItems where counts[item.title]?.count == 1 && !known.contains(item.title) {
+                    result.append(.init(id: result.count, title: item.title, element: item.element, pid: pid,
+                                        fromWindowMenu: true))
+                }
+                OpenlyLog.windows.info("Editor window menu pid=\(pid, privacy: .public) entries=\(menuItems.count, privacy: .public) added=\(result.filter { $0.pid == pid && $0.fromWindowMenu }.count, privacy: .public)")
+            }
         }
         OpenlyLog.windows.info("AX query result appID=\(appID, privacy: .public) count=\(result.count, privacy: .public) titles=\(result.map(\.title).joined(separator: " | "), privacy: .public)")
         return result
+    }
+
+    private static func editorWindowMenuItems(for app: AXUIElement) -> [(title: String, element: AXUIElement)] {
+        func children(of element: AXUIElement) -> [AXUIElement] {
+            var value: CFTypeRef?
+            AXUIElementCopyAttributeValue(element, kAXChildrenAttribute as CFString, &value)
+            return value as? [AXUIElement] ?? []
+        }
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(app, kAXMenuBarAttribute as CFString, &value) == .success,
+              let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return [] }
+        let bar = unsafeDowncast(value, to: AXUIElement.self)
+        for barItem in children(of: bar).reversed() {
+            let windows = children(of: barItem).flatMap { children(of: $0) }.compactMap { item in
+                var identifier: CFTypeRef?, title: CFTypeRef?, enabled: CFTypeRef?
+                // AppKit uses this selector for window entries, independently of menu language and position.
+                guard AXUIElementCopyAttributeValue(item, kAXIdentifierAttribute as CFString, &identifier) == .success,
+                      identifier as? String == "makeKeyAndOrderFront:",
+                      AXUIElementCopyAttributeValue(item, kAXEnabledAttribute as CFString, &enabled) == .success,
+                      enabled as? Bool == true,
+                      AXUIElementCopyAttributeValue(item, kAXTitleAttribute as CFString, &title) == .success,
+                      let name = (title as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                      !name.isEmpty else { return nil as (title: String, element: AXUIElement)? }
+                return (title: name, element: item)
+            }
+            if !windows.isEmpty { return windows }
+        }
+        return []
     }
     private static func fallbackWindows(for app: AXUIElement, appID: String, pid: pid_t) -> [AXUIElement] {
         var result: [AXUIElement] = []
@@ -104,7 +152,7 @@ struct AppWindow: Identifiable {
             for app in enabled { AXUIElementSetAttributeValue(app, attribute, kCFBooleanFalse) }
         }
         try? await Task.sleep(for: .milliseconds(180))
-        return Task.isCancelled ? [] : windows(appID: appID)
+        return Task.isCancelled ? [] : windows(appID: appID, includeEditorMenu: true)
     }
 
     static func newWindowAction(appID: String) -> AXUIElement? {
@@ -205,16 +253,37 @@ struct AppWindow: Identifiable {
     static func focus(_ window: AppWindow) async throws {
         guard trusted else { throw OpenlyError("请先授予辅助功能权限") }
         guard let app = NSRunningApplication(processIdentifier: window.pid), !app.isTerminated else { throw OpenlyError("目标应用已退出") }
-        AXUIElementSetAttributeValue(window.element, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
-        app.activate()
-        let raised = AXUIElementPerformAction(window.element, kAXRaiseAction as CFString)
-        guard raised == .success else { throw OpenlyError("无法激活目标窗口，请刷新窗口列表") }
-        AXUIElementSetAttributeValue(window.element, kAXMainAttribute as CFString, kCFBooleanTrue)
         let axApp = AXUIElementCreateApplication(window.pid)
+        AXUIElementSetMessagingTimeout(axApp, 0.25)
+        if !window.fromWindowMenu {
+            AXUIElementSetAttributeValue(window.element, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
+        }
+        app.activate()
+        if window.fromWindowMenu {
+            let matches = editorWindowMenuItems(for: axApp).filter { $0.title == window.title }
+            guard matches.count == 1,
+                  AXUIElementPerformAction(matches[0].element, kAXPressAction as CFString) == .success else {
+                throw OpenlyError("无法激活目标窗口，请刷新窗口列表")
+            }
+        } else {
+            guard AXUIElementPerformAction(window.element, kAXRaiseAction as CFString) == .success else {
+                throw OpenlyError("无法激活目标窗口，请刷新窗口列表")
+            }
+            AXUIElementSetAttributeValue(window.element, kAXMainAttribute as CFString, kCFBooleanTrue)
+        }
         for _ in 0..<12 {
             var value: CFTypeRef?
             if AXUIElementCopyAttributeValue(axApp, kAXFocusedWindowAttribute as CFString, &value) == .success,
-               let value, CFEqual(value, window.element), NSWorkspace.shared.frontmostApplication?.processIdentifier == window.pid { return }
+               let value, CFGetTypeID(value) == AXUIElementGetTypeID(),
+               NSWorkspace.shared.frontmostApplication?.processIdentifier == window.pid {
+                if !window.fromWindowMenu, CFEqual(value, window.element) { return }
+                if window.fromWindowMenu {
+                    let focused = unsafeDowncast(value, to: AXUIElement.self)
+                    var title: CFTypeRef?
+                    if AXUIElementCopyAttributeValue(focused, kAXTitleAttribute as CFString, &title) == .success,
+                       (title as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) == window.title { return }
+                }
+            }
             try await Task.sleep(for: .milliseconds(50))
         }
         throw OpenlyError("目标窗口未获得焦点，请重新选择")

@@ -625,7 +625,7 @@ final class RouterModel {
                     options.append(.init(id: "new", section: "打开方式", title: "新窗口", mode: "new"))
                 }
                 let running = !NSRunningApplication.runningApplications(withBundleIdentifier: id).isEmpty
-                var available = trusted ? WindowAccess.windows(appID: id) : []
+                var available = trusted ? WindowAccess.windows(appID: id, includeEditorMenu: isVSCode(id)) : []
                 if trusted, running, isVSCode(id), available.isEmpty, retryEditor {
                     available = await WindowAccess.retryEditorWindows(appID: id)
                     guard !Task.isCancelled, advancedMode else { return }
