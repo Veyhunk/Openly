@@ -79,6 +79,8 @@ final class ClipboardController: ObservableObject {
     @Published private(set) var groups: [[PortalDestination]] = []
     private var remaining = 0.0
     @Published private(set) var countdownPaused = false
+    @Published private var tooltipVisible = false
+    var countdownSuspended: Bool { countdownPaused || tooltipVisible }
     @Published var feedback = "" {
         didSet {
             if oldValue.isEmpty != feedback.isEmpty { resizePanel() }
@@ -96,6 +98,10 @@ final class ClipboardController: ObservableObject {
     private var shiftSince: TimeInterval?
     private var shiftNeedsRelease = false
     private var panel: NSPanel?
+    private var tooltip: NSPanel?
+    private weak var tooltipAnchor: NSView?
+    private var tooltipTask: Task<Void, Never>?
+    private var portalMouseMonitor: Any?
     private var panelViewport: NSRect?
     private var listHeightLimit: CGFloat = 144
     var workingDirectory: String {
@@ -171,6 +177,7 @@ final class ClipboardController: ObservableObject {
     }
 
     private func poll() {
+        if let tooltipAnchor, !pointerIsOverTooltipAnchor(tooltipAnchor) { hideTooltip() }
         let now = ProcessInfo.processInfo.systemUptime
         if let end = countdownEnds, end <= now { dismiss() }
         if let pauseUntil, pauseUntil <= Date() {
@@ -319,6 +326,11 @@ final class ClipboardController: ObservableObject {
         background.addChild(host)
         panel.contentViewController = background
         self.panel = panel
+        portalMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel, .leftMouseDown, .rightMouseDown, .otherMouseDown]) {
+            [weak self, weak panel] event in
+            if event.window === panel { self?.hideTooltip() }
+            return event
+        }
         resizePanel()
         panel.orderFrontRegardless()
     }
@@ -351,7 +363,7 @@ final class ClipboardController: ObservableObject {
             $0 + ClipboardPortalView.groupChromeHeight + ClipboardPortalView.listHeight($1, limit: listHeightLimit)
         }
         let height = ClipboardPortalView.chromeHeight + rows + (feedback.isEmpty ? 0 : ClipboardPortalView.feedbackHeight)
-        let width = min(420, (panelViewport?.width ?? 448) - 28)
+        let width = min(336, panelViewport.map { $0.width - 28 } ?? 336)
         let size = NSSize(width: width, height: height)
         guard let viewport = panelViewport else { panel.setContentSize(size); return }
         let x = configuration.corner.hasPrefix("左") ? viewport.minX + 14 : viewport.maxX - width - 14
@@ -360,6 +372,11 @@ final class ClipboardController: ObservableObject {
     }
 
     func dismiss() {
+        hideTooltip()
+        if let portalMouseMonitor {
+            NSEvent.removeMonitor(portalMouseMonitor)
+            self.portalMouseMonitor = nil
+        }
         panel?.orderOut(nil)
         panel = nil
         groups = []
@@ -370,21 +387,106 @@ final class ClipboardController: ObservableObject {
     }
 
     func close(kind: PortalDestination.Kind) {
+        hideTooltip()
         groups.removeAll { $0.first?.kind == kind }
         if groups.isEmpty { dismiss() } else { resizePanel() }
     }
 
     func toggleCountdown() {
-        if countdownPaused {
-            countdownEnds = ProcessInfo.processInfo.systemUptime + remaining
-        } else if let countdownEnds {
-            remaining = max(0, countdownEnds - ProcessInfo.processInfo.systemUptime)
-            self.countdownEnds = nil
-        }
+        let wasSuspended = countdownSuspended
         countdownPaused.toggle()
+        updateCountdown(wasSuspended: wasSuspended)
+    }
+
+    private func updateCountdown(wasSuspended: Bool) {
+        guard panel != nil, wasSuspended != countdownSuspended else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        if countdownSuspended, let countdownEnds {
+            remaining = max(0, countdownEnds - now)
+            self.countdownEnds = nil
+        } else if !countdownSuspended {
+            countdownEnds = now + remaining
+        }
+    }
+
+    func scheduleTooltip(_ title: String, anchor: NSView) {
+        hideTooltip()
+        tooltipAnchor = anchor
+        tooltipTask = Task { [weak self, weak anchor] in
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled, let self, let anchor,
+                  self.pointerIsOverTooltipAnchor(anchor) else { return }
+            self.showTooltip(title, anchor: anchor)
+        }
+    }
+
+    private func pointerIsOverTooltipAnchor(_ anchor: NSView) -> Bool {
+        guard let panel, anchor.window === panel else { return false }
+        let cursor = panel.convertPoint(fromScreen: NSEvent.mouseLocation)
+        return anchor.visibleRect.contains(anchor.convert(cursor, from: nil))
+    }
+
+    private func showTooltip(_ title: String, anchor: NSView) {
+        guard let panel, let screen = anchor.window?.screen else { return }
+        let label = NSTextField(labelWithString: title)
+        label.font = .systemFont(ofSize: 12, weight: .medium)
+        let textSize = label.fittingSize
+        let size = NSSize(width: ceil(textSize.width) + 18, height: ceil(textSize.height) + 10)
+
+        let target = panel.convertToScreen(anchor.convert(anchor.bounds, to: nil))
+        let visible = screen.visibleFrame.insetBy(dx: 6, dy: 6)
+        let x = max(visible.minX, min(target.midX - size.width / 2, visible.maxX - size.width))
+        let above = target.maxY + 5
+        let y = above + size.height <= visible.maxY ? above : max(visible.minY, target.minY - size.height - 5)
+        let bounds = NSRect(origin: .zero, size: size)
+        let material = NSVisualEffectView(frame: bounds)
+        material.material = .popover
+        material.blendingMode = .behindWindow
+        material.state = .active
+        material.wantsLayer = true
+        material.layer?.cornerRadius = 7
+        material.layer?.cornerCurve = .continuous
+        material.layer?.masksToBounds = true
+        label.frame = NSRect(x: 9, y: 5, width: size.width - 18, height: size.height - 10)
+        material.addSubview(label)
+
+        let bubble = NSPanel(contentRect: NSRect(x: x, y: y, width: size.width, height: size.height),
+                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        bubble.isOpaque = false
+        bubble.backgroundColor = .clear
+        bubble.hasShadow = true
+        bubble.ignoresMouseEvents = true
+        bubble.hidesOnDeactivate = false
+        bubble.isReleasedWhenClosed = false
+        bubble.collectionBehavior = panel.collectionBehavior
+        bubble.contentView = material
+        panel.addChildWindow(bubble, ordered: .above)
+        bubble.orderFrontRegardless()
+        tooltip = bubble
+        let wasSuspended = countdownSuspended
+        tooltipVisible = true
+        updateCountdown(wasSuspended: wasSuspended)
+    }
+
+    func hideTooltip(from anchor: NSView? = nil) {
+        if let anchor, tooltipAnchor !== anchor { return }
+        tooltipTask?.cancel()
+        tooltipTask = nil
+        tooltipAnchor = nil
+        if let tooltip {
+            tooltip.parent?.removeChildWindow(tooltip)
+            tooltip.orderOut(nil)
+            self.tooltip = nil
+        }
+        if tooltipVisible {
+            let wasSuspended = countdownSuspended
+            tooltipVisible = false
+            updateCountdown(wasSuspended: wasSuspended)
+        }
     }
 
     func perform(_ action: ClipboardPortalAction, on destinations: [PortalDestination]) {
+        hideTooltip()
         let urls = destinations.compactMap(\.url)
         switch action {
         case .choose:

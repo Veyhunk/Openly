@@ -34,7 +34,6 @@ enum ClipboardPortalAction: String {
 struct ClipboardPortalView: View {
     @ObservedObject var controller: ClipboardController
     let listHeightLimit: CGFloat
-    @NativeState private var hoveredActionID: String?
 
     static let chromeHeight: CGFloat = 67
     static let feedbackHeight: CGFloat = 28
@@ -62,7 +61,7 @@ struct ClipboardPortalView: View {
             .frame(height: 37)
 
             HStack(spacing: 8) {
-                TimelineView(.animation(minimumInterval: 0.05, paused: controller.countdownPaused)) { _ in
+                TimelineView(.animation(minimumInterval: 0.05, paused: controller.countdownSuspended)) { _ in
                     ProgressView(value: controller.countdownProgress)
                         .controlSize(.small)
                         .accessibilityLabel("弹窗剩余时间")
@@ -196,14 +195,10 @@ struct ClipboardPortalView: View {
         HStack(spacing: 4) {
             ForEach(actions, id: \.self) { action in
                 let title = count.map { "\(action.title) ×\($0)" } ?? action.title
-                let identifier = "\(action.rawValue):\(count ?? 0):\(items.first?.identity ?? "")"
                 if let count {
                     Button { controller.perform(action, on: items) } label: {
                         HStack(spacing: 3) {
                             Image(systemName: action.symbol)
-                            if hoveredActionID == identifier {
-                                Text(action.title).fixedSize()
-                            }
                             Text("×\(count)").monospacedDigit()
                         }
                         .font(.system(size: 12, weight: .semibold))
@@ -211,21 +206,16 @@ struct ClipboardPortalView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(.blue)
-                    .overlay { trackHover(id: identifier) }
+                    .overlay { trackHover(title) }
                     .accessibilityLabel(title)
                 } else {
                     Button { controller.perform(action, on: items) } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: action.symbol)
-                                .font(.system(size: 13, weight: .medium))
-                                .frame(minWidth: 22, minHeight: 20)
-                            if hoveredActionID == identifier {
-                                Text(action.title).font(.caption).fixedSize()
-                            }
-                        }
+                        Image(systemName: action.symbol)
+                            .font(.system(size: 13, weight: .medium))
+                            .frame(minWidth: 22, minHeight: 20)
                     }
                     .buttonStyle(.bordered)
-                    .overlay { trackHover(id: identifier) }
+                    .overlay { trackHover(title) }
                     .accessibilityLabel(title)
                 }
             }
@@ -234,10 +224,10 @@ struct ClipboardPortalView: View {
         .fixedSize()
     }
 
-    private func trackHover(id: String) -> some View {
-        PortalHoverTracking { inside in
-            if inside { hoveredActionID = id }
-            else if hoveredActionID == id { hoveredActionID = nil }
+    private func trackHover(_ title: String) -> some View {
+        PortalHoverTracking { view, inside in
+            if inside { controller.scheduleTooltip(title, anchor: view) }
+            else { controller.hideTooltip(from: view) }
         }
         .accessibilityHidden(true)
     }
@@ -275,7 +265,7 @@ private extension PortalDestination.Kind {
 
 
 private struct PortalHoverTracking: NSViewRepresentable {
-    var onHover: (Bool) -> Void
+    var onHover: (NSView, Bool) -> Void
 
     func makeNSView(context: Context) -> TrackingView {
         let view = TrackingView()
@@ -288,7 +278,7 @@ private struct PortalHoverTracking: NSViewRepresentable {
     }
 
     final class TrackingView: NSView {
-        var onHover: ((Bool) -> Void)?
+        var onHover: ((NSView, Bool) -> Void)?
         private var tracking: NSTrackingArea?
 
         override func updateTrackingAreas() {
@@ -300,8 +290,13 @@ private struct PortalHoverTracking: NSViewRepresentable {
             tracking = area
         }
 
-        override func mouseEntered(with event: NSEvent) { onHover?(true) }
-        override func mouseExited(with event: NSEvent) { onHover?(false) }
+        override func mouseEntered(with event: NSEvent) { onHover?(self, true) }
+        override func mouseExited(with event: NSEvent) { onHover?(self, false) }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window == nil { onHover?(self, false) }
+        }
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
     }
 }
