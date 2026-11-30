@@ -143,8 +143,10 @@ import Foundation
                 XCTAssertEqual(identifier?.descriptorType, typeUnicodeText)
                 XCTAssertEqual(identifier?.stringValue, String(target.id))
             }
-            XCTAssertEqual(event.attributeDescriptor(forKeyword: AEKeyword(keyAddressAttr)),
-                           NSAppleEventDescriptor(processIdentifier: target.processID))
+            let address = id == BrowserAutomation.safariID
+                ? NSAppleEventDescriptor(bundleIdentifier: id)
+                : NSAppleEventDescriptor(processIdentifier: target.processID)
+            XCTAssertEqual(event.attributeDescriptor(forKeyword: AEKeyword(keyAddressAttr)), address)
         }
     }
 

@@ -841,7 +841,7 @@ final class RouterModel {
             var opened: [OpenRequest] = []
             for item in job.items {
                 do {
-                    try BrowserAutomation.open(item.url, in: window, appID: app.id)
+                    try await BrowserAutomation.open(item.url, in: window, appID: app.id)
                     opened.append(item)
                 } catch {
                     return (opened, [app.name + "：" + error.localizedDescription])
@@ -864,7 +864,7 @@ final class RouterModel {
                     var opened: [OpenRequest] = []
                     for item in job.items {
                         do {
-                            try BrowserAutomation.open(item.url, in: window, appID: app.id)
+                            try await BrowserAutomation.open(item.url, in: window, appID: app.id)
                             opened.append(item)
                         } catch { return (opened, [app.name + "：" + error.localizedDescription]) }
                     }
