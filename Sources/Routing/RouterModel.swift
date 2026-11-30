@@ -125,7 +125,10 @@ final class RouterModel {
         return id.flatMap { appInfo($0, type: group.type) }
     }
 
-    func enqueue(_ urls: [URL]) {
+    private var requiresExplicitChoice = false
+
+    func enqueue(_ urls: [URL], explicitlyRequested: Bool = false) {
+        requiresExplicitChoice = requiresExplicitChoice || explicitlyRequested
         let requests = queue.append(urls, mergeRepeated: settings.mergeIdenticalRequests)
         detailedQueue?.appendRequests(requests)
         if activeGroup == nil { activate(groups.first?.id) }
@@ -161,12 +164,12 @@ final class RouterModel {
     }
 
     private func scheduleAutomaticOpen() {
-        guard !advancedMode, OpenlyPreferences.autoOpenSingleOption, isSingle,
+        guard !requiresExplicitChoice, !advancedMode, OpenlyPreferences.autoOpenSingleOption, isSingle,
               let group = activeGroup, group.destination == nil else { return }
         let available = appsFor(group)
         guard available.count + toolsFor(group.type).count == 1 else { return }
         Task {
-            guard isSingle, activeGroupID == group.id, !busy else { return }
+            guard !requiresExplicitChoice, isSingle, activeGroupID == group.id, !busy else { return }
             submit(.group)
         }
     }

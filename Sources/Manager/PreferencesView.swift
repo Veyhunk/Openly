@@ -2,6 +2,9 @@ import AppKit
 import SwiftUI
 
 struct GeneralPreferencesView: View {
+    @Bindable var store: AppStore
+    @ObservedObject private var clipboard = ClipboardController.shared
+
     @NativeState private var dock = OpenlyPreferences.dockIconVisible
     @NativeState private var resident = OpenlyPreferences.residentBackground
     @NativeState private var delay = OpenlyPreferences.lightweightDelaySeconds
@@ -28,13 +31,43 @@ struct GeneralPreferencesView: View {
                 LabeledContent("菜单栏图标", value: "自动显示")
                 Text("后台运行时可从菜单栏打开 Openly。").font(.caption).foregroundStyle(.secondary)
             }
+            Section("剪贴板") {
+                LabeledContent("监听状态", value: clipboard.pauseUntil == nil ? "正在监听" : "已暂停")
+                Toggle("定时清理剪贴板", isOn: $clipboard.configuration.cleanup)
+                Stepper("有效期 \(Int(clipboard.configuration.cleanupSeconds)) 秒",
+                        value: $clipboard.configuration.cleanupSeconds, in: 1...86_400)
+                    .disabled(!clipboard.configuration.cleanup)
+            }
+            Section("配置管理") {
+                Button("导出配置…") { runConfigurationAction { try ConfigurationFiles.save(store: store) } }
+                Button("导入配置…") { runConfigurationAction { try ConfigurationFiles.load(store: store) } }
+                Button("在 Finder 中显示配置文件夹") {
+                    runConfigurationAction { try ConfigurationFiles.reveal(); return true }
+                }
+                if !store.configurationStatus.isEmpty { Text(store.configurationStatus).foregroundStyle(.secondary) }
+            }
         }
         .formStyle(.grouped)
         .onChange(of: dock) { OpenlyPreferences.dockIconVisible = dock }
         .onChange(of: resident) { OpenlyPreferences.residentBackground = resident }
         .onChange(of: delay) { OpenlyPreferences.lightweightDelaySeconds = delay }
         .onChange(of: close) { OpenlyPreferences.closeWindowBehavior = close }
+        .onChange(of: store.configurationRevision) {
+            dock = OpenlyPreferences.dockIconVisible
+            resident = OpenlyPreferences.residentBackground
+            delay = OpenlyPreferences.lightweightDelaySeconds
+            close = OpenlyPreferences.closeWindowBehavior
+        }
     }
+
+    private func runConfigurationAction(_ action: () throws -> Bool) {
+        do {
+            if try action() { store.configurationStatus = "操作已完成" }
+        } catch {
+            store.configurationStatus = error.localizedDescription
+        }
+    }
+
 }
 
 struct OpeningPreferencesView: View {

@@ -20,10 +20,12 @@ struct OpenlyMain {
     private var routeWindow: NSWindow?
     private var chooserShowsSingle: Bool?
     var statusItem: NSStatusItem?
+    private let statusMenu = NSMenu()
     var lightweightWorkItem: DispatchWorkItem?
     var closeWindowExitOverride: Bool?
     var shuttingDown = false
     private var receivedOpen = false
+    private let clipboard = ClipboardController.shared
     private var startupWindowTask: Task<Void, Never>?
     var residentBackground: Bool { OpenlyPreferences.residentBackground }
     func applicationWillFinishLaunching(_ notification: Notification) {
@@ -36,6 +38,19 @@ struct OpenlyMain {
         application(NSApp, open: [url])
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
+        clipboard.choose = { [weak self] urls in self?.route(urls, explicitlyRequested: true) }
+        clipboard.openDefault = { [weak self] url in
+            guard let self else { throw OpenlyError("Openly 不可用") }
+            let state = try StateFiles.read()
+            guard let id = self.originalAppID(for: url, state: state),
+                  !RoutingRules.isOpenly(id), let app = AssociationService.appURL(id) else {
+                throw OpenlyError("找不到默认应用")
+            }
+            let config = NSWorkspace.OpenConfiguration()
+            config.activates = true
+            _ = try await NSWorkspace.shared.open([url], withApplicationAt: app, configuration: config)
+        }
+        clipboard.start()
         installMenus()
         configureStatusItem()
         startupWindowTask = Task { [weak self] in
@@ -51,11 +66,15 @@ struct OpenlyMain {
         return true
     }
     func application(_ application: NSApplication, open urls: [URL]) {
+        route(urls, explicitlyRequested: false)
+    }
+
+    private func route(_ urls: [URL], explicitlyRequested: Bool) {
         let valid = urls.filter { $0.isFileURL || ["http", "https"].contains($0.scheme?.lowercased() ?? "") }
         guard !valid.isEmpty else { return }
         receivedOpen = true
         startupWindowTask?.cancel()
-        guard OpenlyPreferences.takeoverEnabled else {
+        guard explicitlyRequested || OpenlyPreferences.takeoverEnabled else {
             Task {
                 await openOriginal(valid)
                 if !residentBackground && managerWindow == nil && router == nil { NSApp.terminate(nil) }
@@ -63,13 +82,13 @@ struct OpenlyMain {
             return
         }
         if let router {
-            router.enqueue(valid)
+            router.enqueue(valid, explicitlyRequested: explicitlyRequested)
             if !router.busy && !router.showCommandEditor { showChooser() }
             return
         }
         let router = RouterModel()
         self.router = router
-        router.enqueue(valid)
+        router.enqueue(valid, explicitlyRequested: explicitlyRequested)
         let single = router.isSingle
         let window = makeWindow(title: "选择打开方式", size: chooserSize(single: single, on: NSScreen.main))
         window.styleMask.insert(.fullSizeContentView)
@@ -89,10 +108,7 @@ struct OpenlyMain {
         router.onCancel = { [weak window] in window?.performClose(nil) }
         router.onWillOpen = { [weak window] in window?.orderOut(nil) }
         router.onResume = { [weak self] in self?.showChooser() }
-        router.onShowBrowserSettings = { [weak self] in
-            self?.showManager()
-            self?.store?.page = "浏览器接管"
-        }
+        router.onShowBrowserSettings = { [weak self] in self?.showPermissionSection("browser-extensions") }
         router.onShowPermissions = { [weak self] in
             self?.showManager()
             self?.store?.page = "权限设置"
@@ -171,23 +187,91 @@ struct OpenlyMain {
     }
     func configureStatusItem() {
         if residentBackground {
-            if statusItem == nil { statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength) }
-            statusItem?.button?.image = NSImage(systemSymbolName: "arrow.triangle.branch", accessibilityDescription: "Openly")
-            let menu = NSMenu()
-            menu.addItem(withTitle: "打开 Openly", action: #selector(openFromStatusItem), keyEquivalent: "").target = self
-            menu.addItem(.separator())
-            let takeover = menu.addItem(withTitle: "打开接管", action: #selector(toggleTakeover), keyEquivalent: "")
-            takeover.state = OpenlyPreferences.takeoverEnabled ? .on : .off; takeover.target = self
-            let advanced = menu.addItem(withTitle: "高级打开方式页面", action: #selector(toggleAdvancedMode), keyEquivalent: "")
-            advanced.state = OpenlyPreferences.advancedRoutingMode ? .on : .off; advanced.target = self
-            let light = menu.addItem(withTitle: "轻量模式：窗口关闭后自动启用", action: nil, keyEquivalent: ""); light.isEnabled = false
-            menu.addItem(.separator())
-            menu.addItem(withTitle: "退出 Openly", action: #selector(quitOpenly), keyEquivalent: "q").target = self
-            statusItem?.menu = menu
+            guard statusItem == nil else { return }
+            let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+            item.button?.image = NSImage(systemSymbolName: "arrow.triangle.branch", accessibilityDescription: "Openly")
+            item.button?.target = self
+            item.button?.action = #selector(showStatusMenu(_:))
+            item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
+            statusItem = item
         } else {
             if let statusItem { NSStatusBar.system.removeStatusItem(statusItem); self.statusItem = nil }
         }
     }
+    @objc private func showStatusMenu(_ sender: NSStatusBarButton) {
+        populateStatusMenu(statusMenu)
+        statusMenu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.minY), in: sender)
+    }
+
+    private func populateStatusMenu(_ menu: NSMenu) {
+        menu.removeAllItems()
+        menu.autoenablesItems = false
+        func item(_ title: String, _ action: Selector, state: Bool? = nil, enabled: Bool = true) {
+            let item = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
+            item.target = self
+            item.isEnabled = enabled
+            if let state { item.state = state ? .on : .off }
+        }
+        item("偏好设置", #selector(openPreferences))
+        menu.addItem(.separator())
+        item("接管模式", #selector(toggleTakeover), state: OpenlyPreferences.takeoverEnabled)
+        item("高级模式", #selector(toggleAdvancedMode), state: OpenlyPreferences.advancedRoutingMode)
+        item("竖排模式", #selector(toggleVerticalMode), state: OpenlyPreferences.routing.layout == .vertical,
+             enabled: OpenlyPreferences.advancedRoutingMode)
+        menu.addItem(.separator())
+        item("剪贴板解析", #selector(analyzeClipboard))
+        item("恢复替换前内容", #selector(restoreClipboard), enabled: clipboard.canRestore)
+        item("清空剪贴板", #selector(clearClipboard))
+        item("剪贴板传送门", #selector(togglePortal), state: clipboard.configuration.portal)
+        item("自动文本替换", #selector(toggleReplacement), state: clipboard.configuration.replacement)
+        let pauseItem = NSMenuItem(title: "暂停剪贴板处理", action: nil, keyEquivalent: "")
+        let pauseMenu = NSMenu()
+        pauseMenu.autoenablesItems = false
+        for (title, minutes) in [("15 分钟", 15), ("1 小时", 60), ("恢复", 0)] {
+            let entry = pauseMenu.addItem(withTitle: title, action: #selector(pauseClipboard(_:)), keyEquivalent: "")
+            entry.target = self
+            entry.tag = minutes
+            entry.isEnabled = minutes != 0 || clipboard.pauseUntil != nil
+        }
+        pauseItem.submenu = pauseMenu
+        menu.addItem(pauseItem)
+        menu.addItem(.separator())
+        let permissions = OpenlyPermissionKind.allCases.map { OpenlyPermissionService.state(for: $0) }
+        let pending = permissions.filter { $0 == .missing }.count
+        let terminalStatus = clipboard.configuration.portal && clipboard.configuration.command
+            ? OpenlyPermissionService.automationStatus(for: OpenlyPermissionService.terminalID) : "已授权"
+        let missing = pending + (["待授权", "未授权"].contains(terminalStatus) ? 1 : 0)
+        let unknown = permissions.contains(.unavailable) || terminalStatus != "已授权"
+        let permissionStatus = missing > 0 ? "有 \(missing) 项待授权" : (unknown ? "待检测" : "已授权")
+        item("权限状态：\(permissionStatus)", #selector(showPermissionStatus))
+        item("浏览器链接状态：\(BrowserHandlerStatus.current(store: store).label)", #selector(showBrowserLinkStatus))
+        item("退出", #selector(quitOpenly))
+    }
+
+    @objc private func toggleVerticalMode() {
+        var preferences = OpenlyPreferences.routing
+        preferences.layout = preferences.layout == .vertical ? .horizontal : .vertical
+        OpenlyPreferences.routing = preferences
+    }
+
+    @objc private func analyzeClipboard() { clipboard.analyzeClipboard() }
+    @objc private func restoreClipboard() { clipboard.restore() }
+    @objc private func clearClipboard() { clipboard.clear() }
+    @objc private func togglePortal() { clipboard.configuration.portal.toggle() }
+    @objc private func toggleReplacement() { clipboard.configuration.replacement.toggle() }
+    @objc private func pauseClipboard(_ sender: NSMenuItem) { clipboard.pause(minutes: sender.tag == 0 ? nil : sender.tag) }
+    @objc private func showPermissionStatus() { showPermissionSection("permissions") }
+    @objc private func showBrowserLinkStatus() {
+        showManager()
+        store?.page = "浏览器接管"
+    }
+
+    private func showPermissionSection(_ section: String) {
+        showManager()
+        store?.page = "权限设置"
+        store?.permissionSection = section
+    }
+
     func makeWindow(title: String, size: NSSize) -> NSWindow {
         let w = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         w.title = title; w.isReleasedWhenClosed = false
@@ -282,7 +366,6 @@ struct OpenlyMain {
         NSApp.mainMenu = main
         NSApp.windowsMenu = window
     }
-    @objc func openFromStatusItem() { showManager() }
     @objc func quitOpenly() {
         shuttingDown = true
         NSApp.terminate(nil)
@@ -316,7 +399,8 @@ struct OpenlyMain {
            let previous = record.previousAppID, !RoutingRules.isOpenly(previous), AssociationService.appURL(previous) != nil {
             return previous
         }
-        if key.hasPrefix("scheme:"), let browser = OpenlyPreferences.lastBrowserAppID, AssociationService.appURL(browser) != nil {
+        if key.hasPrefix("scheme:"), let browser = OpenlyPreferences.lastBrowserAppID,
+           !RoutingRules.isOpenly(browser), AssociationService.appURL(browser) != nil {
             return browser
         }
         return nil
@@ -387,8 +471,19 @@ struct OpenlyMain {
         if NSApp.keyWindow === routeWindow { router?.refreshApps() }
         else { Task { await store?.refresh() } }
     }
-    @objc func exportConfig() { store?.exportConfig() }
-    @objc func importConfig() { store?.importConfig() }
+    @objc func exportConfig() { runConfigurationAction { try ConfigurationFiles.save(store: $0) } }
+    @objc func importConfig() { runConfigurationAction { try ConfigurationFiles.load(store: $0) } }
+
+    private func runConfigurationAction(_ action: (AppStore) throws -> Bool) {
+        showManager()
+        guard let store else { return }
+        store.page = "通用"
+        do {
+            if try action(store) { store.configurationStatus = "操作已完成" }
+        } catch {
+            store.configurationStatus = error.localizedDescription
+        }
+    }
     @objc func about() {
         NSApp.orderFrontStandardAboutPanel(options: [
             .applicationName: "Openly",

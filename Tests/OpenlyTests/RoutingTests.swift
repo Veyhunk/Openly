@@ -3,6 +3,80 @@ import Carbon
 import Foundation
 
 @MainActor final class RoutingTests {
+    func testClipboardRecognitionRetainsFileAndCommand() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("key")
+        try Data().write(to: file)
+        let command = "ssh -i '\(file.path)' example.org"
+        let groups = PortalDestination.groups(in: command, allowlist: ["ssh"])
+        XCTAssertTrue(groups.flatMap { $0 }.contains { $0.kind == .file && $0.url?.path == file.path })
+        XCTAssertTrue(groups.flatMap { $0 }.contains { $0.kind == .command && $0.displayText == command })
+    }
+
+    func testClipboardCommandsRespectCodeFencePreference() {
+        let text = ["```text", "uname -s", "```", "~~~example", "uptime", "unknown-command", "~~~",
+                    "```sh", "uname -r", "```", "uname -m"].joined(separator: "\n")
+        let allowlist = ["uname", "uptime"]
+        XCTAssertEqual(CommandRecognizer.commands(in: text, allowlist: allowlist),
+                       ["uname -s", "uptime", "uname -r", "uname -m"])
+        let groups = PortalDestination.groups(in: text, allowlist: allowlist, shellFencesOnly: true)
+        XCTAssertEqual(groups.flatMap { $0 }.filter { $0.kind == .command }.map(\.displayText),
+                       ["uname -r", "uname -m"])
+    }
+
+    func testCommonInformationMaskKeepsPasswordFieldFormatting() {
+        let samples = [
+            ("pwd: demo", "pwd: ******"),
+            ("pwd demo", "pwd ******"),
+            (#"pwd:"demo phrase""#, #"pwd:"******""#),
+            (#"{"pwd":"a\"b","next":1}"#, #"{"pwd":"******","next":1}"#),
+            ("PASSWORD='demo phrase'", "PASSWORD='******'"),
+            ("密码：demo", "密码：******"),
+            ("new_pwd: value\npwd :\npwd: \"\"", "new_pwd: value\npwd :\npwd: \"\"")
+        ]
+        for (input, expected) in samples {
+            XCTAssertEqual(CommonInformationMask.mask(input), expected)
+            XCTAssertEqual(CommonInformationMask.mask(expected), expected)
+        }
+    }
+
+    func testCommonInformationMaskRecognizesIdentifiersAndIPAddresses() {
+        let input = "手机 +86 138-0000-0000，身份证 99000020000101001X，IP 192.0.2.14:8080 / [2001:db8::1]:443 / ::ffff:192.0.2.14。"
+        XCTAssertEqual(CommonInformationMask.mask(input),
+                       "手机 +86 13xxxxxxxxx，身份证 <身份证>，IP <IPv4>:8080 / [<IPv6>]:443 / <IPv6>。")
+        let nonmatches = "1.2.3 1.2.3.4.5 999.0.2.14 12:34:56 9913800000000"
+        XCTAssertEqual(CommonInformationMask.mask(nonmatches), nonmatches)
+    }
+
+    func testCommonInformationMaskUsesIndependentSavedStrategies() throws {
+        var settings = InformationMaskSettings()
+        settings[.phone] = .init(enabled: false, strategy: .prefix)
+        settings[.identity] = .init(strategy: .edges)
+        settings[.password] = .init(strategy: .length)
+        settings[.ipv4] = .init(strategy: .network)
+        settings[.ipv6] = .init(enabled: false, strategy: .network)
+        let decoded = try JSONDecoder().decode(InformationMaskSettings.self, from: JSONEncoder().encode(settings))
+        XCTAssertEqual(settings, decoded)
+        let input = "13800000000 350099200001011234 pwd: demo123, 192.0.2.14, ::ffff:192.0.2.14"
+        let expected = "13800000000 3500xxxxxxxxxx1234 pwd: *******, 192.0.x.x, ::ffff:192.0.2.14"
+        XCTAssertEqual(CommonInformationMask.mask(input, settings: decoded), expected)
+        XCTAssertEqual(CommonInformationMask.mask(expected, settings: decoded), expected)
+        XCTAssertEqual(settings.preview(.ipv6), "2001:db8:xxxx:xxxx:xxxx:xxxx:xxxx:xxxx")
+    }
+
+    func testClipboardReplacementKeepsPriorityAfterJSONRoundTrip() throws {
+        let rules = [
+            ClipboardRule(keyword: "key", mode: .fixed, value: "short"),
+            ClipboardRule(keyword: "key123", mode: .fixed, value: "long")
+        ]
+        let decoded = try JSONDecoder().decode([ClipboardRule].self, from: JSONEncoder().encode(rules))
+        let result = RuleProcessor.transform("key123 key", rules: decoded)
+        XCTAssertEqual(result.output, "long short")
+        XCTAssertNil(result.error)
+    }
+
     func testNormalizationAndInvalidTypes() {
         XCTAssertEqual(RoutingRules.normalize(" .PDF \n"), "pdf")
         XCTAssertNil(RoutingRules.typeID("../foo"))
@@ -279,6 +353,12 @@ func XCTAssertThrowsError<T>(_ expression: @autoclosure () throws -> T) { do { _
     @MainActor static func main() async throws {
         if CommandLine.arguments.contains("--integration") || CommandLine.arguments.contains("--legacy-probe") { try await SystemChecks.run(); return }
         let tests = RoutingTests()
+        try tests.testClipboardRecognitionRetainsFileAndCommand()
+        tests.testClipboardCommandsRespectCodeFencePreference()
+        tests.testCommonInformationMaskKeepsPasswordFieldFormatting()
+        tests.testCommonInformationMaskRecognizesIdentifiersAndIPAddresses()
+        try tests.testCommonInformationMaskUsesIndependentSavedStrategies()
+        try tests.testClipboardReplacementKeepsPriorityAfterJSONRoundTrip()
         tests.testNormalizationAndInvalidTypes()
         tests.testAliasesAreOneWriteAndKeepScope()
         tests.testRecoveryPreservesExternalChanges()
@@ -301,6 +381,6 @@ func XCTAssertThrowsError<T>(_ expression: @autoclosure () throws -> T) { do { _
         tests.testBrowserCardsEnumerateProfilesWindowsAndGroups()
         tests.testBrowserWindowSourcesPreferExtensionThenAutomationThenAX()
         tests.testExtensionWindowIdentityMatchesOnlyWithinBrowserProcess()
-        print("PASS: 22 routing, recovery, import, isolation and queue checks")
+        print("PASS: 28 routing, recovery, import, isolation, queue and clipboard checks")
     }
 }

@@ -4,6 +4,9 @@ import UniformTypeIdentifiers
 
 @MainActor @Observable
 final class AppStore {
+    var permissionSection: String?
+    var configurationRevision = 0
+    var configurationStatus = ""
     var page = OpenlyPreferences.settingsPane
     var rows: [FileTypeRow] = []
     var apps: [AppInfo] = []
@@ -23,6 +26,8 @@ final class AppStore {
     var busy = false
     var stop = false
     var restoring = false
+    private(set) var activeBrowserChanges: [PlannedChange] = []
+    private(set) var browserFailures: [String: OperationResult] = [:]
     private var stateReadable = true
     let scanner = AppScanner()
     let descriptions = ExtensionDescriptionDB()
@@ -154,6 +159,9 @@ final class AppStore {
         busy = true; stop = false; results = []
         defer { busy = false }
         let changes = plan.filter { planSelection.contains($0.id) }
+        let browserChanges = changes.filter { ["scheme:http", "scheme:https"].contains($0.id) }
+        activeBrowserChanges = browserChanges
+        for change in browserChanges { browserFailures.removeValue(forKey: change.id) }
         for change in changes {
             if stop { results.append(.init(id: change.id, label: change.label, status: .stopped, detail: "用户停止后续操作")); continue }
             let targetAppID = change.targetAppID
@@ -202,46 +210,53 @@ final class AppStore {
                 results.append(.init(id: change.id, label: change.label, status: .failure, detail: error.localizedDescription))
             }
         }
+        for change in browserChanges where RoutingRules.isOpenly(change.targetAppID) {
+            if let result = results.first(where: { $0.id == change.id }),
+               result.status == .failure || result.status == .pending {
+                browserFailures[change.id] = result
+            }
+        }
+        activeBrowserChanges = []
         presentResultsAfterPlan = true
         showPlan = false
         await refresh()
     }
-    func exportConfig() {
-        let panel = NSSavePanel(); panel.allowedContentTypes = [.json]; panel.nameFieldStringValue = "Openly_config.json"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        var seen = Set<String>()
+    func associationBackup(from state: LocalState) -> BackupConfig {
         var entries: [BackupConfig.Entry] = []
-        for row in rows where seen.insert(row.typeID).inserted {
-            guard let id = row.appID else { continue }
-            let exts = rows.filter { $0.typeID == row.typeID }.map(\.id)
-            entries.append(.init(uti: row.typeID, extensions: exts, bundleID: id, appName: row.appName, takeover: RoutingRules.isOpenly(id)))
+        let schemes = ["http", "https"]
+        for record in state.records where AssociationService.current(record.id) == record.targetAppID {
+            if record.id.hasPrefix("scheme:") { continue }
+            entries.append(.init(uti: record.id, extensions: record.extensions, bundleID: record.targetAppID,
+                                 appName: AssociationService.name(record.targetAppID),
+                                 takeover: RoutingRules.isOpenly(record.targetAppID)))
         }
-        for scheme in ["http", "https"] where RoutingRules.isOpenly(AssociationService.current("scheme:\(scheme)")) {
+        for scheme in schemes where RoutingRules.isOpenly(AssociationService.current("scheme:\(scheme)")) {
             entries.append(.init(extensions: [], bundleID: RoutingRules.managerID, takeover: true, scheme: scheme))
         }
-        do { let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]; try encoder.encode(BackupConfig(associations: entries)).write(to: url, options: .atomic); status = "已导出 \(url.lastPathComponent)" }
-        catch { self.error = error.localizedDescription }
+        return BackupConfig(associations: entries)
     }
-    func importConfig() {
-        let panel = NSOpenPanel(); panel.allowedContentTypes = [.json]
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        do {
-            let config = try JSONDecoder().decode(BackupConfig.self, from: Data(contentsOf: url))
-            try RoutingRules.validate(config)
-            var grouped: [String: PlannedChange] = [:]
-            for entry in config.associations {
-                let target = entry.takeover == true || RoutingRules.isOpenly(entry.bundleID) ? RoutingRules.managerID : entry.bundleID
-                let changes: [PlannedChange]
-                if let scheme = entry.scheme {
-                    guard ["http", "https"].contains(scheme) else { throw OpenlyError("不支持协议 \(scheme)") }
-                    changes = [.init(id: "scheme:\(scheme)", extensions: [], previousAppID: AssociationService.current("scheme:\(scheme)"), targetAppID: target)]
-                } else { changes = RoutingRules.plan(entry.extensions, target: target, current: AssociationService.current) }
-                for var c in changes {
-                    if let old = grouped[c.id], old.targetAppID != c.targetAppID { c.issue = "配置中同类型存在多个目标，请选择目标" }
-                    grouped[c.id] = c
-                }
+
+    func associationImportPlan(_ config: BackupConfig) throws -> [PlannedChange] {
+        try RoutingRules.validate(config)
+        var grouped: [String: PlannedChange] = [:]
+        for entry in config.associations {
+            let target = entry.takeover == true || RoutingRules.isOpenly(entry.bundleID) ? RoutingRules.managerID : entry.bundleID
+            let changes: [PlannedChange]
+            if let scheme = entry.scheme {
+                guard ["http", "https"].contains(scheme) else { throw OpenlyError("不支持协议 \(scheme)") }
+                changes = [.init(id: "scheme:\(scheme)", extensions: [], previousAppID: AssociationService.current("scheme:\(scheme)"), targetAppID: target)]
+            } else { changes = RoutingRules.plan(entry.extensions, target: target, current: AssociationService.current) }
+            for var c in changes {
+                if let old = grouped[c.id], old.targetAppID != c.targetAppID { c.issue = "配置中同类型存在多个目标，请选择目标" }
+                grouped[c.id] = c
             }
-            plan = grouped.values.sorted { $0.id < $1.id }; restoring = false; presentPlan()
-        } catch { self.error = "导入失败：\(error.localizedDescription)" }
+        }
+        return grouped.values.sorted { $0.id < $1.id }
+    }
+
+    func presentAssociationImport(_ changes: [PlannedChange]) {
+        plan = changes
+        restoring = false
+        presentPlan()
     }
 }

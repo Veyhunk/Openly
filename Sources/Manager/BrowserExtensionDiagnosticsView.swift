@@ -6,7 +6,7 @@ struct BrowserExtensionDiagnosticsView: View {
     @NativeState private var browser = ExtensionBrowser.chrome
 
     var body: some View {
-        GroupBox("浏览器扩展与窗口预览") {
+        GroupBox("浏览器扩展与对接") {
             VStack(alignment: .leading, spacing: 12) {
                 Text("在每个需要识别窗口的浏览器账号中分别加载 Openly 扩展，然后刷新该账号的状态和窗口。")
                     .foregroundStyle(.secondary)
@@ -75,8 +75,13 @@ private struct BrowserProfileDiagnostics: View {
                     }
                     Text("在 \(installingProfileName) 的扩展管理页开启「开发者模式」，选择「加载已解压的扩展程序」。按 ⇧⌘G 粘贴路径，加载完成后连接扩展并刷新这个账号。")
                         .font(.callout).foregroundStyle(.secondary)
-                    Button("复制扩展文件夹路径") {
-                        if let folder = BrowserBridge.extensionFolder { BrowserBridge.copyToClipboard(folder.path) }
+                    if let folder = BrowserBridge.extensionFolder {
+                        HStack {
+                            Button("复制扩展文件夹路径") { BrowserBridge.copyToClipboard(folder.path) }
+                            Button("在 Finder 中显示扩展文件夹") {
+                                NSWorkspace.shared.activateFileViewerSelecting([folder])
+                            }
+                        }
                     }
                 }
                 if let profiles {
@@ -92,7 +97,12 @@ private struct BrowserProfileDiagnostics: View {
                         Divider()
                     }
                 }
-                Button("刷新账号", systemImage: "arrow.clockwise", action: loadProfiles)
+                HStack {
+                    if profiles?.state != .available {
+                        Button("安装扩展…") { Task { await install(for: nil) } }.disabled(preparingInstall)
+                    }
+                    Button("刷新账号", systemImage: "arrow.clockwise", action: loadProfiles)
+                }
             } else {
                 Text("未安装 \(browser.name)。").foregroundStyle(.secondary)
             }
@@ -137,6 +147,12 @@ private struct BrowserProfileDiagnostics: View {
                             Spacer()
                             Text("\(window.count) 个标签页").foregroundStyle(.secondary)
                         }.font(.callout)
+                        ForEach(snapshot.groups.filter { $0.windowId == window.id }) { group in
+                            Label(group.title.isEmpty ? "未命名标签组" : group.title, systemImage: "rectangle.stack")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .padding(.leading, 20)
+                        }
                     }
                 case .failure(let message):
                     Text("未能连接 · " + message).font(.callout).foregroundStyle(.secondary)
@@ -160,12 +176,12 @@ private struct BrowserProfileDiagnostics: View {
         profiles = result
     }
 
-    private func install(for profile: BrowserProfile) async {
+    private func install(for profile: BrowserProfile?) async {
         preparingInstall = true
         defer { preparingInstall = false }
         do {
-            let opened = try await BrowserBridge.prepareExtensionInstallation(browser: browser, profile: profile.id)
-            installingProfileName = profile.name
+            let opened = try await BrowserBridge.prepareExtensionInstallation(browser: browser, profile: profile?.id)
+            installingProfileName = profile?.name ?? browser.name
             manualNavigation = !opened
         } catch { store.error = error.localizedDescription }
     }

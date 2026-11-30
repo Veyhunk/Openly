@@ -155,9 +155,16 @@ struct BrowserBridgeOpenError: LocalizedError {
         return folder
     }
 
-    static func copyToClipboard(_ value: String) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(value, forType: .string)
+    static let internalPasteboardType = NSPasteboard.PasteboardType("com.openly.app.clipboard.internal")
+
+    @discardableResult
+    static func copyToClipboard(_ value: String) -> Bool {
+        let board = NSPasteboard.general
+        let item = NSPasteboardItem()
+        item.setString(value, forType: .string)
+        item.setString("1", forType: internalPasteboardType)
+        board.clearContents()
+        return board.writeObjects([item])
     }
 
     static func prepareExtensionInstallation(browser: ExtensionBrowser, profile: String? = nil) async throws -> Bool {
@@ -217,7 +224,7 @@ struct BrowserBridgeOpenError: LocalizedError {
         try JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted]).write(to: folder.appendingPathComponent("com.openly.bridge.json"), options: .atomic)
     }
     static func request(app: AppInfo, profile: String, extensionID: String, payload: [String: Any]) async throws -> Data {
-        guard validExtensionID(extensionID) else { throw OpenlyError("请在「浏览器接管」中连接扩展") }
+        guard validExtensionID(extensionID) else { throw OpenlyError("请在「权限设置」中连接扩展") }
         let action = payload["action"] as? String ?? "unknown"
         let background = action == "list"
         let start = Date()
@@ -255,6 +262,6 @@ struct BrowserBridgeOpenError: LocalizedError {
             try await Task.sleep(for: .milliseconds(200))
         }
         outcome = "timeout"
-        throw OpenlyError("扩展未响应。请确认当前个人资料已安装扩展，并在「浏览器接管」中配置正确 ID。")
+        throw OpenlyError("扩展未响应。请确认当前个人资料已安装扩展，并在「权限设置」中配置正确 ID。")
     }
 }

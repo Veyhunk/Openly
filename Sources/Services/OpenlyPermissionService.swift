@@ -51,8 +51,17 @@ enum OpenlyPermissionService {
         }
     }
 
+    static let terminalID = "com.apple.Terminal"
+
+    static func automationPermission(for appID: String, request: Bool = false) -> OSStatus? {
+        guard appID == terminalID else { return BrowserAutomation.permission(for: appID, request: request) }
+        guard let terminal = NSRunningApplication.runningApplications(withBundleIdentifier: appID).first else { return nil }
+        let target = NSAppleEventDescriptor(processIdentifier: terminal.processIdentifier)
+        return AEDeterminePermissionToAutomateTarget(target.aeDesc, AEEventClass(0x636f7265), AEEventID(0x646f7363), request)
+    }
+
     static func automationStatus(for appID: String) -> String {
-        guard let status = BrowserAutomation.permission(for: appID) else { return "浏览器未运行" }
+        guard let status = automationPermission(for: appID) else { return "应用未运行" }
         if status == noErr { return "已授权" }
         if status == errAEEventWouldRequireUserConsent { return "待授权" }
         if status == errAEEventNotPermitted { return "未授权" }

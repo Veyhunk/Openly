@@ -14,15 +14,21 @@ struct ManagerView: View {
     var body: some View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
             List(selection: $store.page) {
-                Section("设置") {
+                Section("系统") {
                     Label("通用", systemImage: "gearshape").tag("通用")
+                    Label("权限", systemImage: "lock.shield").tag("权限设置")
+                }
+                Section("打开与接管") {
                     Label("接管配置", systemImage: "arrow.up.forward.app").tag("接管配置")
                     Label("浏览器接管", systemImage: "globe").tag("浏览器接管")
                     Label("后缀管理", systemImage: "doc.text").tag("后缀管理")
-                    Label("脚本工具", systemImage: "terminal").tag("脚本工具")
-                    Label("权限设置", systemImage: "lock.shield").tag("权限设置")
+                }
+                Section("剪贴板") {
+                    Label("剪贴板传送门", systemImage: "clipboard").tag("剪贴板传送门")
+                    Label("文本替换", systemImage: "text.badge.checkmark").tag("文本替换")
                 }
                 Section("工具") {
+                    Label("脚本工具", systemImage: "terminal").tag("脚本工具")
                     Label("检查文件", systemImage: "doc.text.magnifyingglass").tag("检查文件")
                     Label("关于 Openly", systemImage: "info.circle").tag("关于 Openly")
                 }
@@ -34,10 +40,12 @@ struct ManagerView: View {
         } detail: {
             VStack(spacing: 0) {
                 switch store.page {
-                case "通用": GeneralPreferencesView()
-                case "浏览器接管": BrowserTakeoverPreferencesView(store: store)
+                case "通用": GeneralPreferencesView(store: store)
+                case "剪贴板传送门": ClipboardPortalPreferences()
+                case "文本替换": ClipboardReplacementPreferences()
                 case "后缀管理": SuffixSettingsView(store: store)
                 case "脚本工具": ScriptPreferencesView()
+                case "浏览器接管": BrowserTakeoverSettingsView(store: store)
                 case "权限设置": PermissionSettingsView(store: store)
                 case "检查文件": FileCheckView()
                 case "关于 Openly": AboutSettingsView()
@@ -54,7 +62,7 @@ struct ManagerView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .navigationTitle(store.page)
+            .navigationTitle(store.page == "权限设置" ? "权限" : store.page)
         }
         .controlSize(.large)
         .toolbar {
@@ -201,7 +209,7 @@ struct ResultsView: View {
             Text(Dictionary(grouping: store.results, by: \.status).map { "\($0.key.rawValue) \($0.value.count)" }.sorted().joined(separator: " · ")).foregroundStyle(.secondary)
             List(store.results) { r in HStack(alignment: .top) { Text(r.label).frame(width: 150, alignment: .leading); Text(r.status.rawValue).frame(width: 70); Text(r.detail).foregroundStyle(r.status == .failure ? Color.red : Color.secondary).textSelection(.enabled) } }
             HStack {
-                Button("复制结果") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(store.results.map { "\($0.label)\t\($0.status.rawValue)\t\($0.detail)" }.joined(separator: "\n"), forType: .string) }
+                Button("复制结果") { BrowserBridge.copyToClipboard(store.results.map { "\($0.label)\t\($0.status.rawValue)\t\($0.detail)" }.joined(separator: "\n")) }
                 Button("重新验证") {
                     for i in store.results.indices where store.results[i].status == .pending {
                         if let p = store.plan.first(where: { $0.id == store.results[i].id }), AssociationService.current(p.id) == p.targetAppID { store.results[i].status = .success }
