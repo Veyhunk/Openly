@@ -52,17 +52,10 @@ struct RouteView: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            if model.advancedMode {
+            if model.advancedMode || !model.isSingle {
                 panelContent.frame(maxHeight: .infinity, alignment: .top)
             } else {
-                ScrollViewReader { proxy in
-                    ScrollView(.vertical) { panelContent }
-                        .scrollIndicators(.visible)
-                        .defaultScrollAnchor(.top)
-                        .onChange(of: focus) {
-                            if case .app(let id) = focus { proxy.scrollTo(id) }
-                        }
-                }
+                simpleAppScroll(panelContent)
             }
 
             if case .group = drag, let location = dragLocation {
@@ -237,11 +230,7 @@ struct RouteView: View {
     private var itemList: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("待打开项目").font(.headline)
-            if model.advancedMode {
-                ScrollView(.vertical) { itemRows }
-            } else {
-                itemRows
-            }
+            ScrollView(.vertical) { itemRows }
         }
         .padding(9)
     }
@@ -400,8 +389,11 @@ struct RouteView: View {
                 }
             }
             if !model.advancedMode {
-                appGrid
-                if showTools { toolOptions.focusEffectDisabled() }
+                if model.isSingle {
+                    simpleAppOptions
+                } else {
+                    simpleAppScroll(simpleAppOptions)
+                }
             } else if model.layout == .vertical {
                 verticalOptions
             } else {
@@ -414,6 +406,24 @@ struct RouteView: View {
             Color.clear.onAppear { width = proxy.size.width }
                 .onChange(of: proxy.size.width) { _, value in width = value }
         })
+    }
+
+    private var simpleAppOptions: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            appGrid
+            if showTools { toolOptions.focusEffectDisabled() }
+        }
+    }
+
+    private func simpleAppScroll<Content: View>(_ content: Content) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView(.vertical) { content }
+                .scrollIndicators(.visible)
+                .defaultScrollAnchor(.top)
+                .onChange(of: focus) {
+                    if case .app(let id) = focus { proxy.scrollTo(id) }
+                }
+        }
     }
 
     private var automationBrowsers: [AppInfo] {

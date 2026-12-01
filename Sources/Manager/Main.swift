@@ -13,7 +13,7 @@ struct OpenlyMain {
     }
 }
 
-@MainActor final class OpenlyDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+@MainActor final class OpenlyDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
     var managerWindow: NSWindow?
     var store: AppStore?
     private var router: RouterModel?
@@ -193,14 +193,22 @@ struct OpenlyMain {
             item.button?.target = self
             item.button?.action = #selector(showStatusMenu(_:))
             item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
+            statusMenu.delegate = self
             statusItem = item
         } else {
             if let statusItem { NSStatusBar.system.removeStatusItem(statusItem); self.statusItem = nil }
         }
     }
     @objc private func showStatusMenu(_ sender: NSStatusBarButton) {
+        guard let statusItem, statusItem.button === sender, statusItem.menu == nil else { return }
         populateStatusMenu(statusMenu)
-        statusMenu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.minY), in: sender)
+        // Route both mouse buttons through AppKit's status-item menu presentation.
+        statusItem.menu = statusMenu
+        sender.performClick(nil)
+    }
+
+    func menuDidClose(_ menu: NSMenu) {
+        if menu === statusMenu { statusItem?.menu = nil }
     }
 
     private func populateStatusMenu(_ menu: NSMenu) {
