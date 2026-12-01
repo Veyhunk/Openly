@@ -49,7 +49,7 @@ struct ExtensionInfo: Identifiable, Hashable {
 /// 已安装 App 信息
 struct AppInfo: Identifiable, Hashable, Codable, Sendable {
     let id: String                // Bundle ID
-    let name: String              // 显示名称
+    var name: String              // 显示名称
     let path: String              // App 路径
     let version: String?          // 版本号（CFBundleShortVersionString）
     let isSystemApp: Bool         // 是否为系统原生 App

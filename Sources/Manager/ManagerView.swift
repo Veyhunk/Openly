@@ -122,22 +122,34 @@ struct AppIcon: View {
 
 struct AppPicker: View {
     var store: AppStore
+    var schemes: [String] = []
     let onChoose: (String) -> Void
     @Environment(\.dismiss) var dismiss
     @NativeState private var search = ""
     @NativeState private var selected: String?
     @NativeState private var allowUnverified = false
+    private var itemCount: Int { schemes.isEmpty ? store.selected.count : schemes.count }
+
+    private func supportedCount(_ app: AppInfo) -> Int {
+        if schemes.isEmpty {
+            return store.selected.filter { app.supportedExtensions.contains($0) }.count
+        }
+        let supported = Set(app.supportedSchemes?.map { $0.lowercased() } ?? [])
+        return schemes.filter { supported.contains($0) }.count
+    }
+
     var compatible: Bool {
         guard let app = store.apps.first(where: { $0.id == selected }) else { return false }
-        return store.selected.allSatisfy { app.supportedExtensions.contains($0) }
+        return supportedCount(app) == itemCount
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("更换默认应用").font(.title2)
-            Text("已选 \(store.selected.count) 种格式，下一步预览实际影响范围。").foregroundStyle(.secondary)
+            Text(schemes.isEmpty ? "已选 \(itemCount) 种格式，下一步预览实际影响范围。" : "关闭网页接管时，使用所选应用打开 HTTP 和 HTTPS 链接。")
+                .foregroundStyle(.secondary)
             TextField("搜索应用", text: $search).textFieldStyle(.roundedBorder)
             List(store.apps.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) }, selection: $selected) { app in
-                HStack { AppIcon(path: app.path); Text(app.name); Spacer(); Text("支持 \(store.selected.filter { app.supportedExtensions.contains($0) }.count)/\(store.selected.count)").foregroundStyle(.secondary) }.tag(app.id)
+                HStack { AppIcon(path: app.path); Text(app.name); Spacer(); Text("支持 \(supportedCount(app))/\(itemCount)").foregroundStyle(.secondary) }.tag(app.id)
             }
             if selected != nil && !compatible { Toggle("支持情况待确认，仍使用此应用", isOn: $allowUnverified) }
             HStack {
@@ -156,6 +168,49 @@ struct PlanView: View {
     @Bindable var store: AppStore
     @Environment(\.dismiss) var dismiss
     private var hasSystemWrites: Bool { store.plan.contains { !$0.changesFallbackOnly } }
+
+    private func targetLabel(_ name: String, path: String?) -> some View {
+        Label {
+            Text(name).lineLimit(1)
+        } icon: {
+            if let path {
+                AppIcon(path: path, size: 16)
+            } else {
+                Image(systemName: "app")
+            }
+        }
+        .labelStyle(.titleAndIcon)
+    }
+
+    private func targetMenu(_ change: PlannedChange) -> some View {
+        let selectedApp = store.apps.first { $0.id == change.targetAppID }
+        let name = selectedApp?.name ?? AssociationService.name(change.targetAppID.isEmpty ? nil : change.targetAppID)
+        let path = selectedApp?.path ?? AssociationService.appURL(change.targetAppID)?.path
+        return Menu {
+            Picker("更改目标", selection: Binding(
+                get: { change.targetAppID },
+                set: { target in
+                    guard let index = store.plan.firstIndex(where: { $0.id == change.id }) else { return }
+                    store.plan[index].targetAppID = target
+                    store.plan[index].issue = nil
+                    store.planSelection.insert(change.id)
+                }
+            )) {
+                if selectedApp == nil {
+                    targetLabel(name, path: path).tag(change.targetAppID)
+                }
+                ForEach(store.apps) { app in
+                    targetLabel(app.name, path: app.path).tag(app.id)
+                }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+        } label: {
+            targetLabel(name, path: path)
+        }
+        .accessibilityLabel("更改 \(change.label) 的目标")
+        .accessibilityValue(name)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -181,13 +236,7 @@ struct PlanView: View {
                         }
                         Spacer()
                         if !store.busy && !change.restoresConfiguredDefault && !RoutingRules.isOpenly(change.targetAppID) {
-                            Menu("更改目标") {
-                                ForEach(store.apps) { app in Button(app.name) {
-                                    if let i = store.plan.firstIndex(where: { $0.id == change.id }) {
-                                        store.plan[i].targetAppID = app.id; store.plan[i].issue = nil; store.planSelection.insert(change.id)
-                                    }
-                                } }
-                            }.frame(width: 100)
+                            targetMenu(change)
                         }
                     }.padding(.vertical, 5)
                 }

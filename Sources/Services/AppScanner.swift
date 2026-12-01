@@ -106,7 +106,16 @@ actor AppScanner {
         guard let plist = NSDictionary(contentsOf: infoPlistURL) else { return nil }
 
         let bundleID = plist["CFBundleIdentifier"] as? String ?? ""
-        let name = (plist["CFBundleDisplayName"] as? String) ?? url.deletingPathExtension().lastPathComponent
+        let localizedInfo = Bundle(url: url)?.localizedInfoDictionary
+        let names = [
+            localizedInfo?["CFBundleDisplayName"] as? String,
+            plist["CFBundleDisplayName"] as? String,
+            localizedInfo?["CFBundleName"] as? String,
+            plist["CFBundleName"] as? String,
+            url.deletingPathExtension().lastPathComponent
+        ]
+        let name = names.compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty } ?? bundleID
 
         let version = plist["CFBundleShortVersionString"] as? String
             ?? plist["CFBundleVersion"] as? String

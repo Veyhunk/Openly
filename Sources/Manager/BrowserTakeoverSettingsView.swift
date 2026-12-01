@@ -42,6 +42,8 @@ enum BrowserHandlerStatus: Equatable {
 struct BrowserTakeoverSettingsView: View {
     @Bindable var store: AppStore
     @NativeState private var refreshCount = 0
+    @NativeState private var showPicker = false
+    @NativeState private var defaultTarget: String?
 
     private let schemes = ["http", "https"]
 
@@ -65,8 +67,13 @@ struct BrowserTakeoverSettingsView: View {
                             .font(.caption)
                             .foregroundStyle(.red)
                     }
+                    if RoutingRules.isOpenly(handler) {
+                        let defaultID = store.state.records.first { $0.id == id && RoutingRules.isOpenly($0.targetAppID) }?.previousAppID
+                        LabeledContent("\(scheme.uppercased()) 默认 App", value: AssociationService.name(defaultID))
+                    }
                 }
                 HStack {
+                    Button("设置默认 App…") { showPicker = true }
                     Button(BrowserHandlerStatus.current(store: store) == .failed ? "重试接管…" : "启用网页接管…") {
                         store.prepareWeb()
                     }
@@ -89,6 +96,16 @@ struct BrowserTakeoverSettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .sheet(isPresented: $showPicker, onDismiss: {
+            guard let target = defaultTarget else { return }
+            defaultTarget = nil
+            store.prepareWebDefault(schemes, target: target)
+        }) {
+            AppPicker(store: store, schemes: schemes) { id in
+                defaultTarget = id
+                showPicker = false
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             refreshCount += 1
         }

@@ -33,7 +33,20 @@ final class AppStore {
     let descriptions = ExtensionDescriptionDB()
 
     init() {
-        do { state = try StateFiles.read(); apps = state.apps } catch { stateReadable = false; self.error = "配置读取失败：\(error.localizedDescription)" }
+        do {
+            state = try StateFiles.read()
+            apps = state.apps.map { app in
+                guard app.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return app }
+                var app = app
+                let filename = URL(fileURLWithPath: app.path).deletingPathExtension().lastPathComponent
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                app.name = filename.isEmpty ? app.id : filename
+                return app
+            }
+        } catch {
+            stateReadable = false
+            self.error = "配置读取失败：\(error.localizedDescription)"
+        }
     }
     func defaultAppID(for row: FileTypeRow) -> String? {
         guard RoutingRules.isOpenly(row.appID) else { return row.appID }
@@ -136,6 +149,18 @@ final class AppStore {
         plan = ["http", "https"].map { PlannedChange(id: "scheme:\($0)", extensions: [], previousAppID: AssociationService.current("scheme:\($0)"), targetAppID: RoutingRules.managerID) }
         presentPlan()
     }
+    func prepareWebDefault(_ schemes: [String], target: String) {
+        guard !RoutingRules.isOpenly(target) else { error = "请选择 Openly 以外的默认 App"; return }
+        restoring = false
+        plan = schemes.map { scheme in
+            let id = "scheme:\(scheme)"
+            let current = AssociationService.current(id)
+            return PlannedChange(id: id, extensions: [], previousAppID: current, targetAppID: target,
+                                 changesFallbackOnly: RoutingRules.isOpenly(current))
+        }
+        presentPlan()
+    }
+
     func prepareRestore(_ records: [AssociationRecord], fallback: String? = nil) {
         restoring = true
         plan = records.map { r in
@@ -159,7 +184,7 @@ final class AppStore {
         busy = true; stop = false; results = []
         defer { busy = false }
         let changes = plan.filter { planSelection.contains($0.id) }
-        let browserChanges = changes.filter { ["scheme:http", "scheme:https"].contains($0.id) }
+        let browserChanges = changes.filter { !$0.changesFallbackOnly && ["scheme:http", "scheme:https"].contains($0.id) }
         activeBrowserChanges = browserChanges
         for change in browserChanges { browserFailures.removeValue(forKey: change.id) }
         for change in changes {
