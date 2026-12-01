@@ -48,8 +48,21 @@ struct BrowserTakeoverSettingsView: View {
     private let schemes = ["http", "https"]
 
     var body: some View {
+        let managedSchemes = schemes.filter { RoutingRules.isOpenly(AssociationService.current("scheme:\($0)")) }
         Form {
-            Section("浏览器链接") {
+            Section {
+                Toggle("网页接管", isOn: Binding(
+                    get: { !managedSchemes.isEmpty },
+                    set: { enabled in
+                        if enabled {
+                            store.prepareWeb()
+                        } else {
+                            store.prepareCloseWeb(managedSchemes)
+                        }
+                    }
+                ))
+                .toggleStyle(.switch)
+                .disabled(store.busy)
                 LabeledContent("接管状态") {
                     badge(BrowserHandlerStatus.current(store: store))
                 }
@@ -74,18 +87,17 @@ struct BrowserTakeoverSettingsView: View {
                 }
                 HStack {
                     Button("设置默认 App…") { showPicker = true }
-                    Button(BrowserHandlerStatus.current(store: store) == .failed ? "重试接管…" : "启用网页接管…") {
-                        store.prepareWeb()
+                    if !managedSchemes.isEmpty && managedSchemes.count < schemes.count {
+                        Button("接管剩余协议…") { store.prepareWeb() }
                     }
-                    let records = store.state.records.filter {
-                        schemes.map { "scheme:\($0)" }.contains($0.id) && RoutingRules.isOpenly($0.targetAppID)
-                    }
-                    Button("恢复默认浏览器…") { store.prepareRestore(records) }
-                        .disabled(records.isEmpty)
                     Spacer()
                     Button("重新检测", systemImage: "arrow.clockwise") { refreshCount += 1 }
                 }
                 .disabled(store.busy)
+            } header: {
+                Text("浏览器链接")
+            } footer: {
+                Text("开启后，macOS 将网页链接交给 Openly。关闭「接管模式」时，Openly 会直接使用默认 App 打开链接。关闭此开关可恢复 macOS 的默认打开方式。")
             }
             .id(refreshCount)
             Section("扩展与自动化") {

@@ -161,13 +161,25 @@ final class AppStore {
         presentPlan()
     }
 
+    func prepareCloseWeb(_ schemes: [String]) {
+        let records = schemes.compactMap { scheme -> AssociationRecord? in
+            let id = "scheme:\(scheme)"
+            guard RoutingRules.isOpenly(AssociationService.current(id)) else { return nil }
+            return state.records.first { $0.id == id && RoutingRules.isOpenly($0.targetAppID) }
+                ?? AssociationRecord(id: id, extensions: [], targetAppID: RoutingRules.managerID)
+        }
+        guard !records.isEmpty else { error = "网页接管状态已改变，请重新检测"; return }
+        prepareRestore(records)
+    }
+
     func prepareRestore(_ records: [AssociationRecord], fallback: String? = nil) {
         restoring = true
-        plan = records.map { r in
-            let current = AssociationService.current(r.id)
-            let target = RoutingRules.recoveryTarget(record: r, current: current) ?? fallback ?? ""
-            return PlannedChange(id: r.id, extensions: r.extensions, previousAppID: current, targetAppID: target,
-                                 issue: target.isEmpty ? "请选择恢复应用" : nil)
+        plan = records.map { record in
+            let current = AssociationService.current(record.id)
+            let target = RoutingRules.recoveryTarget(record: record, current: current) ?? fallback ?? ""
+            let validTarget = !target.isEmpty && !RoutingRules.isOpenly(target)
+            return PlannedChange(id: record.id, extensions: record.extensions, previousAppID: current,
+                                 targetAppID: validTarget ? target : "", issue: validTarget ? nil : "请选择恢复应用")
         }
         presentPlan()
     }
