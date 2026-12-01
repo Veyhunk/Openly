@@ -39,11 +39,6 @@ struct ClipboardPortalView: View {
     static let feedbackHeight: CGFloat = 28
     static let groupChromeHeight: CGFloat = 41
 
-    static func listHeight(_ group: [PortalDestination], limit: CGFloat) -> CGFloat {
-        let rowHeight: CGFloat = group.first?.kind == .command ? 105 : 32
-        return min(limit, rowHeight * CGFloat(group.count))
-    }
-
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
@@ -100,7 +95,7 @@ struct ClipboardPortalView: View {
     }
 
     private func section(_ kind: PortalDestination.Kind, _ group: [PortalDestination]) -> some View {
-        let height = Self.listHeight(group, limit: listHeightLimit)
+        let height = controller.portalListHeight(group)
         return VStack(spacing: 0) {
             Rectangle().fill(Color(nsColor: .separatorColor)).frame(height: 1)
             HStack(spacing: 6) {
@@ -125,11 +120,29 @@ struct ClipboardPortalView: View {
             .frame(height: 34)
             .background(kind.tint.opacity(0.09))
 
-            ViewThatFits(in: .vertical) {
-                rows(group).fixedSize(horizontal: false, vertical: true)
-                ScrollView { rows(group) }
+            if kind == .command {
+                ScrollView {
+                    VStack(spacing: 0) {
+                        ForEach(group, id: \.identity) { destination in
+                            row(destination)
+                        }
+                    }
+                    .padding(.leading, 14)
+                    .padding(.trailing, 12)
+                    .onGeometryChange(for: CGFloat.self) { geometry in
+                        min(listHeightLimit, ceil(geometry.size.height))
+                    } action: { height in
+                        controller.updateCommandListHeight(height)
+                    }
+                }
+                .frame(height: height)
+            } else {
+                ViewThatFits(in: .vertical) {
+                    rows(group).fixedSize(horizontal: false, vertical: true)
+                    ScrollView { rows(group) }
+                }
+                .frame(height: height, alignment: .top)
             }
-            .frame(height: height, alignment: .top)
             Spacer(minLength: 0).frame(height: 6)
         }
     }
@@ -146,7 +159,7 @@ struct ClipboardPortalView: View {
 
     @ViewBuilder private func row(_ destination: PortalDestination) -> some View {
         if destination.kind == .command {
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 3) {
                 HStack {
                     Text(controller.workingDirectory)
                         .font(.caption)
@@ -157,16 +170,14 @@ struct ClipboardPortalView: View {
                     Spacer()
                     actionButtons(actions(for: .command), items: [destination])
                 }
-                ScrollView {
-                    Text(verbatim: destination.displayText)
-                        .font(.system(.caption, design: .monospaced))
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .frame(height: 52)
-                .help(destination.displayText)
+                Text(verbatim: destination.displayText)
+                    .font(.system(.caption, design: .monospaced))
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .help(destination.displayText)
             }
-            .frame(height: 105)
+            .padding(.vertical, 4)
         } else {
             HStack(spacing: 8) {
                 Text(verbatim: destination.displayText)

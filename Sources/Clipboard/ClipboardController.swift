@@ -77,6 +77,7 @@ final class ClipboardController: ObservableObject {
     @Published private(set) var pauseUntil: Date?
     @Published private(set) var canRestore = false
     @Published private(set) var groups: [[PortalDestination]] = []
+    @Published private var commandListHeight: CGFloat?
     private var remaining = 0.0
     @Published private(set) var countdownPaused = false
     @Published private var tooltipVisible = false
@@ -220,6 +221,8 @@ final class ClipboardController: ObservableObject {
             if portalEnabled { dismiss() }
             return
         }
+        if portalEnabled { show(destinations(in: text)) }
+
         if board.types?.contains(.string) == true,
            configuration.replacement || configuration.commonInformationProtection {
             let result = replacementPreview(text, includeCustomRules: configuration.replacement)
@@ -235,15 +238,8 @@ final class ClipboardController: ObservableObject {
                 undo = (snapshot, now + max(0, configuration.undoSeconds))
                 canRestore = configuration.undoSeconds > 0
                 shiftNeedsRelease = NSEvent.modifierFlags.contains(.shift)
-                if portalEnabled {
-                    let unchanged = Set(destinations(in: result.output).flatMap { $0 }.map(\.identity))
-                    show(destinations(in: text).map { group in group.filter { unchanged.contains($0.identity) } }
-                        .filter { !$0.isEmpty })
-                }
-                return
             }
         }
-        if portalEnabled { show(destinations(in: text)) }
     }
 
     func replacementPreview(_ input: String, includeCustomRules: Bool = true) -> RuleProcessor.Result {
@@ -360,7 +356,7 @@ final class ClipboardController: ObservableObject {
     private func resizePanel() {
         guard let panel else { return }
         let rows = groups.reduce(CGFloat.zero) {
-            $0 + ClipboardPortalView.groupChromeHeight + ClipboardPortalView.listHeight($1, limit: listHeightLimit)
+            $0 + ClipboardPortalView.groupChromeHeight + portalListHeight($1)
         }
         let height = ClipboardPortalView.chromeHeight + rows + (feedback.isEmpty ? 0 : ClipboardPortalView.feedbackHeight)
         let width = min(336, panelViewport.map { $0.width - 28 } ?? 336)
@@ -371,6 +367,19 @@ final class ClipboardController: ObservableObject {
         panel.setFrame(NSRect(origin: NSPoint(x: x, y: y), size: size), display: true)
     }
 
+    func portalListHeight(_ group: [PortalDestination]) -> CGFloat {
+        if group.first?.kind == .command, let commandListHeight { return commandListHeight }
+        let estimatedRowHeight: CGFloat = group.first?.kind == .command ? 48 : 32
+        return min(listHeightLimit, estimatedRowHeight * CGFloat(group.count))
+    }
+
+    func updateCommandListHeight(_ height: CGFloat) {
+        guard height > 0, height != commandListHeight,
+              groups.contains(where: { $0.first?.kind == .command }) else { return }
+        commandListHeight = height
+        resizePanel()
+    }
+
     func dismiss() {
         hideTooltip()
         if let portalMouseMonitor {
@@ -379,6 +388,7 @@ final class ClipboardController: ObservableObject {
         }
         panel?.orderOut(nil)
         panel = nil
+        commandListHeight = nil
         groups = []
         feedback = ""
         countdownEnds = nil
