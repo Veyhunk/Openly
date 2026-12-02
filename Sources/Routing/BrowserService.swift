@@ -114,28 +114,22 @@ enum BrowserService {
         if background { args.append("--open-in-background") }
         return args + urls.map(\.absoluteString)
     }
-    static func workspaceArguments(appPath: String, browserArguments: [String], background: Bool) -> [String] {
-        (background ? ["-g", "-n"] : ["-n"]) + [appPath, "--args"] + browserArguments
+    static func launchArguments(profile: String, mode: String, urls: [URL], background: Bool = false) throws -> [String] {
+        var temporary: URL?
+        if mode == "temporary" {
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent("Openly-" + UUID().uuidString, isDirectory: true)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+            temporary = directory
+        }
+        return arguments(profile: profile, mode: mode, urls: urls, temporaryDirectory: temporary, background: background)
     }
 
     static func launch(app: AppInfo, profile: String, mode: String, urls: [URL], background: Bool = false) throws {
         guard let executable = Bundle(path: app.path)?.executableURL else { throw OpenlyError("找不到浏览器可执行文件") }
-        var temporary: URL?
-        if mode == "temporary" {
-            let url = FileManager.default.temporaryDirectory.appendingPathComponent("Openly-" + UUID().uuidString, isDirectory: true)
-            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700]); temporary = url
-        }
-        let args = arguments(profile: profile, mode: mode, urls: urls, temporaryDirectory: temporary, background: background)
+        let args = try launchArguments(profile: profile, mode: mode, urls: urls, background: background)
         let process = Process()
-        if temporary == nil {
-            // Chromium 会把直接启动请求转给已运行的主进程，导致 --profile-directory 被忽略。
-            // `open -n --args` 强制创建一个实例，让指定 Profile 真正参与启动。
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-            process.arguments = workspaceArguments(appPath: app.path, browserArguments: args, background: background)
-        } else {
-            process.executableURL = executable
-            process.arguments = args
-        }
+        process.executableURL = executable
+        process.arguments = args
         process.standardOutput = FileHandle.nullDevice; process.standardError = FileHandle.nullDevice
         try process.run()
     }

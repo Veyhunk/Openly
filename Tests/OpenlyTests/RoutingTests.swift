@@ -167,8 +167,35 @@ import Foundation
         let url = URL(string: "chrome-extension://example/bridge.html")!
         let background = BrowserService.arguments(profile: "Profile 1", mode: "default", urls: [url], background: true)
         XCTAssertEqual(background, ["--profile-directory=Profile 1", "--open-in-background", url.absoluteString])
-        let args = BrowserService.workspaceArguments(appPath: "/Applications/Chrome.app", browserArguments: background, background: true)
-        XCTAssertEqual(Array(args.prefix(2)), ["-g", "-n"])
+        XCTAssertEqual(try? BrowserService.launchArguments(profile: "Profile 1", mode: "default", urls: [url], background: true), background)
+        for mode in ["default", "new", "incognito"] {
+            let args = try? BrowserService.launchArguments(profile: "Profile 2", mode: mode, urls: [url])
+            XCTAssertEqual(args?.first, "--profile-directory=Profile 2")
+            XCTAssertEqual(args?.last, url.absoluteString)
+            XCTAssertFalse(args?.contains("-n") ?? true)
+            XCTAssertFalse(args?.contains { $0.hasPrefix("--user-data-dir=") } ?? true)
+            XCTAssertEqual(args?.contains("--new-window"), mode == "new")
+            XCTAssertEqual(args?.contains("--incognito"), mode == "incognito")
+        }
+        var temporaryDirectories: [URL] = []
+        defer { for directory in temporaryDirectories { try? FileManager.default.removeItem(at: directory) } }
+        for _ in 0..<2 {
+            do {
+                let args = try BrowserService.launchArguments(profile: "Default", mode: "temporary", urls: [url])
+                guard let argument = args.first else {
+                    XCTAssertTrue(false)
+                    continue
+                }
+                XCTAssertTrue(argument.hasPrefix("--user-data-dir="))
+                let directory = URL(fileURLWithPath: String(argument.dropFirst("--user-data-dir=".count)))
+                temporaryDirectories.append(directory)
+                XCTAssertTrue(FileManager.default.fileExists(atPath: directory.path))
+                let attributes = try FileManager.default.attributesOfItem(atPath: directory.path)
+                XCTAssertEqual((attributes[.posixPermissions] as? NSNumber)?.intValue, 0o700)
+                XCTAssertEqual(args, [argument, "--new-window", url.absoluteString])
+            } catch { XCTAssertTrue(false) }
+        }
+        XCTAssertEqual(Set(temporaryDirectories).count, 2)
         XCTAssertFalse(BrowserService.arguments(profile: "Default", mode: "default", urls: [url]).contains("--open-in-background"))
     }
     func testBrowserProfileParserKeepsAllProfiles() throws {
