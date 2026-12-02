@@ -3,6 +3,86 @@ import Carbon
 import Foundation
 
 @MainActor final class RoutingTests {
+    func testOpeningPermissionAssessment() {
+        func evaluate(_ option: RouteOption, chromium: Bool = true, accessibility: Bool = true,
+                      automation: Bool = true, profiles: BrowserProfileAccessState = .available,
+                      bridge: Bool = true, files: Bool = false) -> RouteOpenAssessment {
+            RouteOpenAssessment.evaluate(option: option, chromium: chromium, accessibility: accessibility,
+                                         automationReady: automation, profileAccess: profiles, bridgeReady: bridge,
+                                         hasLocalFiles: files, nativeNewWindow: false)
+        }
+        XCTAssertFalse(evaluate(.standard, accessibility: false, automation: false, profiles: .denied, bridge: false).needsConfirmation)
+        let profile = RouteOption(id: "profile", section: "", title: "", mode: "default")
+        XCTAssertTrue(evaluate(profile, profiles: .denied).needsConfirmation)
+        XCTAssertFalse(evaluate(profile, profiles: .denied).mayFail)
+        XCTAssertFalse(evaluate(profile, accessibility: false, automation: false, bridge: false).needsConfirmation)
+        let temporary = RouteOption(id: "temporary", section: "", title: "", mode: "temporary")
+        XCTAssertFalse(evaluate(temporary, accessibility: false, profiles: .denied).needsConfirmation)
+        let fallback = RouteOption(id: "ax", section: "", title: "", mode: "browserAXWindow")
+        XCTAssertTrue(evaluate(fallback).needsConfirmation)
+        XCTAssertFalse(evaluate(fallback).mayFail)
+        XCTAssertTrue(evaluate(fallback, accessibility: false).mayFail)
+        let native = RouteOption(id: "native", section: "", title: "", mode: "window",
+                                 scriptWindow: .init(id: 1, title: "Test", processID: -1))
+        XCTAssertTrue(evaluate(native, automation: false).mayFail)
+        XCTAssertFalse(evaluate(native, accessibility: false).needsConfirmation)
+        let extensionWindow = RouteOption(id: "extension", section: "", title: "", mode: "browserWindow", browserWindowID: 1)
+        XCTAssertTrue(evaluate(extensionWindow, bridge: false).mayFail)
+        XCTAssertTrue(evaluate(extensionWindow, files: true).mayFail)
+        XCTAssertFalse(evaluate(extensionWindow, accessibility: false, automation: false).needsConfirmation)
+    }
+
+    func testTrialOpeningPreservesRequestsAndCounts() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let previousState = ProcessInfo.processInfo.environment["OPENLY_STATE_DIR"]
+        let advanced = OpenlyPreferences.advancedRoutingMode
+        setenv("OPENLY_STATE_DIR", folder.path, 1)
+        OpenlyPreferences.advancedRoutingMode = true
+        defer {
+            OpenlyPreferences.advancedRoutingMode = advanced
+            if let previousState { setenv("OPENLY_STATE_DIR", previousState, 1) } else { unsetenv("OPENLY_STATE_DIR") }
+            try? FileManager.default.removeItem(at: folder)
+        }
+        let bundle = folder.appendingPathComponent("Fixture.app")
+        let contents = bundle.appendingPathComponent("Contents")
+        let binaries = contents.appendingPathComponent("MacOS")
+        try FileManager.default.createDirectory(at: binaries, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(atPath: binaries.appendingPathComponent("runner").path, withDestinationPath: "/usr/bin/true")
+        let info = ["CFBundleIdentifier": "org.openly.test-fixture", "CFBundleExecutable": "runner", "CFBundlePackageType": "APPL"]
+        try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0).write(to: contents.appendingPathComponent("Info.plist"))
+        let app = AppInfo(id: "com.google.Chrome", name: "Fixture", path: bundle.path, version: nil,
+                          isSystemApp: false, supportedExtensions: ["openlysample"], iconPath: nil)
+        var state = LocalState()
+        state.apps = [app]
+        try StateFiles.write(state)
+        let model = RouterModel()
+        model.enqueue([folder.appendingPathComponent("first.openlysample"), folder.appendingPathComponent("second.openlysample")], explicitlyRequested: true)
+        let original = model.items
+        model.setOpeningCount(3, for: original[0])
+        model.select(original[0])
+        let option = RouteOption(id: "profile", section: "", title: "", mode: "default")
+        model.choose(option, app: app)
+        XCTAssertFalse(model.busy)
+        model.trySelectedOpening()
+        while model.busy { await Task.yield() }
+        XCTAssertEqual(model.items, original)
+        XCTAssertEqual(model.openingCount(for: original[0]), 3)
+        XCTAssertTrue(model.trialResult?.contains("试开请求已提交") == true)
+        model.remove([original[1]])
+        let unavailable = RouteOption(id: "unavailable", section: "", title: "", mode: "window",
+                                      scriptWindow: .init(id: 1, title: "Gone", processID: -1))
+        model.choose(unavailable, app: app)
+        XCTAssertFalse(model.busy)
+        XCTAssertTrue(model.selectedAssessment.mayFail)
+        model.trySelectedOpening()
+        while model.busy { await Task.yield() }
+        XCTAssertEqual(model.items, [original[0]])
+        XCTAssertEqual(model.openingCount(for: original[0]), 3)
+        XCTAssertTrue(model.trialResult?.contains("试开未全部完成") == true)
+        model.cancelAll()
+    }
+
     func testClipboardRecognitionRetainsFileAndCommand() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -382,6 +462,8 @@ func XCTAssertThrowsError<T>(_ expression: @autoclosure () throws -> T) { do { _
     @MainActor static func main() async throws {
         if CommandLine.arguments.contains("--integration") || CommandLine.arguments.contains("--legacy-probe") { try await SystemChecks.run(); return }
         let tests = RoutingTests()
+        tests.testOpeningPermissionAssessment()
+        try await tests.testTrialOpeningPreservesRequestsAndCounts()
         try tests.testClipboardRecognitionRetainsFileAndCommand()
         tests.testClipboardCommandsRespectCodeFencePreference()
         tests.testCommonInformationMaskKeepsPasswordFieldFormatting()
@@ -410,6 +492,6 @@ func XCTAssertThrowsError<T>(_ expression: @autoclosure () throws -> T) { do { _
         tests.testBrowserCardsEnumerateProfilesWindowsAndGroups()
         tests.testBrowserWindowSourcesPreferExtensionThenAutomationThenAX()
         tests.testExtensionWindowIdentityMatchesOnlyWithinBrowserProcess()
-        print("PASS: 28 routing, recovery, import, isolation, queue and clipboard checks")
+        print("PASS: 30 routing, permission, trial, recovery, import, isolation, queue and clipboard checks")
     }
 }

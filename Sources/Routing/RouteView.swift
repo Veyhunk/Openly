@@ -455,12 +455,17 @@ struct RouteView: View {
                                 ForEach(sections, id: \.id) { section in
                                     Text(section.title).font(.callout.weight(.semibold)).foregroundStyle(.secondary)
                                     ForEach(section.options) { option in
-                                        Button {
-                                            showBrowserWindows = false
-                                            model.choose(option, app: app)
-                                        } label: {
-                                            Text(option.title).frame(maxWidth: .infinity, alignment: .leading)
-                                        }.help(option.title)
+                                        VStack(alignment: .leading, spacing: 6) {
+                                            Button {
+                                                model.choose(option, app: app)
+                                                if model.isSingle && !model.selectedAssessment.needsConfirmation {
+                                                    showBrowserWindows = false
+                                                }
+                                            } label: {
+                                                Text(option.title).frame(maxWidth: .infinity, alignment: .leading)
+                                            }.help(option.title)
+                                            openingAssessment(option, app: app)
+                                        }
                                     }
                                 }
                             }
@@ -761,7 +766,8 @@ struct RouteView: View {
             ForEach(options) { option in
                 let destination = model.activeGroup.flatMap(model.destination(for:))
                 let selected = destination?.appID == app.id && destination?.option?.id == option.id
-                Button(option.title) { model.choose(option, app: app) }
+                VStack(alignment: .leading, spacing: 6) {
+                    Button(option.title) { model.choose(option, app: app) }
                     .buttonStyle(RouteChoiceStyle(selected: selected,
                                                   keyboardFocused: model.isSingle && focus == .option(app.id + ":" + option.id)))
                     .accessibilityAddTraits(selected ? [.isSelected] : [])
@@ -776,7 +782,40 @@ struct RouteView: View {
                         model.choose(option, app: app)
                         return .handled
                     }
+                    openingAssessment(option, app: app)
+                }
             }
+        }
+    }
+
+    @ViewBuilder private func openingAssessment(_ option: RouteOption, app: AppInfo) -> some View {
+        if let assessment = model.assessment(for: option, app: app), assessment.needsConfirmation {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(assessment.messages, id: \.self) { message in
+                    Text(message).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                HStack(spacing: 12) {
+                    if model.isSingle {
+                        Button("继续打开") {
+                            showBrowserWindows = false
+                            model.continueSelectedOpening()
+                        }.buttonStyle(.borderedProminent).disabled(model.busy)
+                    }
+                    if assessment.mayFail {
+                        Button { model.trySelectedOpening() } label: {
+                            Text("尝试打开").underline()
+                        }.buttonStyle(.plain).foregroundStyle(Color.accentColor).disabled(model.busy)
+                    }
+                    Button("权限设置…") { model.onShowPermissions?() }.buttonStyle(.link)
+                }
+                if assessment.mayFail {
+                    Text(model.isSingle ? "试开不移除打开项、不扣减次数。" : "试开仅针对当前选中的一个打开项，不移除条目、不扣减次数。")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                if let result = model.trialResult {
+                    Text(result).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }.frame(maxWidth: 360, alignment: .leading)
         }
     }
 
@@ -785,6 +824,10 @@ struct RouteView: View {
             if details.loading { ProgressView().controlSize(.small) }
             if let message = details.message { Text(message).font(.caption).foregroundStyle(.secondary) }
             if details.needsAuthorization {
+                Text(BrowserService.isChromium(app.id)
+                     ? "账号资料访问受限：无法核实完整账号列表，按账号打开可能与预期不同；普通打开和独立临时会话仍可使用。请检查完全磁盘访问权限。"
+                     : "辅助功能未授权：普通打开仍可使用，但无法读取、激活已有窗口或通过菜单新建窗口。")
+                    .font(.callout).foregroundStyle(.secondary)
                 Button("权限设置…") { model.onShowPermissions?() }.buttonStyle(.link)
             }
             if details.needsBrowserSetup {
@@ -799,8 +842,18 @@ struct RouteView: View {
         if let automation = model.automationTargets[app.id], let message = automation.message {
             Text(message).font(.caption).foregroundStyle(.secondary)
         }
+        if model.automationTargets[app.id]?.canRequest == true {
+            Text("自动化未授权：无法通过浏览器窗口 ID 精确打开。普通打开仍可使用；已连接的扩展可以独立提供窗口和标签组功能。")
+                .font(.callout).foregroundStyle(.secondary)
+        }
+        if model.details[app.id]?.needsBrowserSetup == true {
+            Text("扩展未连接：无法按账号读取扩展窗口和标签组。按账号新建窗口仍可使用，已有窗口可通过已授权的自动化方式选择。")
+                .font(.callout).foregroundStyle(.secondary)
+        }
         if model.browserAXTargets[app.id]?.needsPermission == true,
            !model.options(for: app).contains(where: { $0.browserWindowID != nil || $0.scriptWindow != nil }) {
+            Text("辅助功能未授权：无法通过激活窗口的方式尝试打开。普通打开不受此权限限制。")
+                .font(.callout).foregroundStyle(.secondary)
             Button("辅助功能权限…") { model.onShowPermissions?() }.buttonStyle(.link)
         }
     }

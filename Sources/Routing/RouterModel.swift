@@ -50,6 +50,10 @@ final class RouterModel {
     private(set) var busy = false
     private(set) var loadingApps = false
     private(set) var error: String?
+    private(set) var selectedAssessment = RouteOpenAssessment()
+    private(set) var assessmentAppID: String?
+    private(set) var assessmentOptionID: String?
+    private(set) var trialResult: String?
     var commandEdits: [ScriptArgumentEdit] = []
     var showCommandEditor = false
     var onDismiss: (() -> Void)?
@@ -309,9 +313,11 @@ final class RouterModel {
     }
 
     func activate(_ id: UUID?) {
+        clearAssessment()
         activeGroupID = id
         selectedItem = activeGroup?.items.first
         inspectedAppID = nil
+        refreshSelectedAssessment()
         if advancedMode, layout == .horizontal, let app = visibleApp { loadTargets(for: app) }
     }
 
@@ -384,6 +390,7 @@ final class RouterModel {
 
     func chooseApp(_ app: AppInfo) {
         guard !busy, let group = activeGroup else { return }
+        clearAssessment()
         inspectedAppID = app.id
         if group.destination?.appID != app.id {
             let destination = OpenDestination(appID: app.id)
@@ -392,19 +399,78 @@ final class RouterModel {
                 detailedQueue?.choose(destination, for: original.id)
             }
         }
-        if advancedMode { loadTargets(for: app) }
+        if advancedMode {
+            refreshSelectedAssessment()
+            loadTargets(for: app)
+        }
         else if isSingle { submit(.group) }
     }
 
     func choose(_ option: RouteOption, app: AppInfo) {
         guard !busy, advancedMode, let group = activeGroup else { return }
+        trialResult = nil
+        selectedAssessment = assess(option, app: app)
+        assessmentAppID = app.id
+        assessmentOptionID = option.id
         inspectedAppID = app.id
         queue.choose(OpenDestination(appID: app.id, option: option), for: group.id)
-        if isSingle { submit(.group) }
+        if isSingle && !selectedAssessment.needsConfirmation { submit(.group) }
+    }
+
+    private func clearAssessment() {
+        selectedAssessment = RouteOpenAssessment()
+        assessmentAppID = nil
+        assessmentOptionID = nil
+        trialResult = nil
+    }
+
+    private func refreshSelectedAssessment() {
+        guard advancedMode, let group = activeGroup, let destination = destination(for: group),
+              let option = destination.option, let app = appInfo(destination.appID, type: group.type) else { return }
+        selectedAssessment = assess(option, app: app)
+        assessmentAppID = app.id
+        assessmentOptionID = option.id
+    }
+
+    private func assess(_ option: RouteOption, app: AppInfo) -> RouteOpenAssessment {
+        let chromium = BrowserService.isChromium(app.id)
+        return RouteOpenAssessment.evaluate(
+            option: option, chromium: chromium, accessibility: WindowAccess.trusted,
+            automationReady: option.scriptWindow.map { BrowserAutomation.mayOpen($0, appID: app.id) } ?? true,
+            profileAccess: chromium ? BrowserService.profileAccessState(app.id) : .available,
+            bridgeReady: BrowserBridge.hostConfigured(appID: app.id, extensionID: state.bridgeIDs[app.id]),
+            hasLocalFiles: activeGroup?.items.contains { $0.url.isFileURL } == true,
+            nativeNewWindow: option.mode == "new" && !chromium && !isVSCode(app.id))
+    }
+
+    func assessment(for option: RouteOption, app: AppInfo) -> RouteOpenAssessment? {
+        guard assessmentAppID == app.id, assessmentOptionID == option.id,
+              let group = activeGroup, let destination = destination(for: group),
+              destination.appID == app.id, destination.option?.id == option.id else { return nil }
+        return selectedAssessment
+    }
+
+    func continueSelectedOpening() {
+        guard isSingle, let group = activeGroup, let destination = destination(for: group),
+              destination.appID == assessmentAppID, destination.option?.id == assessmentOptionID else { return }
+        submit(.group)
+    }
+
+    func trySelectedOpening() {
+        guard !busy, !showCommandEditor, let group = activeGroup, let destination = destination(for: group),
+              destination.appID == assessmentAppID, destination.option?.id == assessmentOptionID else { return }
+        trialResult = nil
+        var trialJobs = jobs(for: isSingle ? .group : .item)
+        for index in trialJobs.indices {
+            trialJobs[index].counts = Dictionary(uniqueKeysWithValues: trialJobs[index].items.map { ($0.id, 1) })
+        }
+        guard !trialJobs.isEmpty else { return }
+        begin(trialJobs, overrides: [:], trial: true)
     }
 
     func chooseTool(_ tool: ScriptTool, openSingle: Bool = true) {
         guard !busy, let group = activeGroup else { return }
+        clearAssessment()
         inspectedAppID = nil
         let destination = OpenDestination(appID: "", toolID: tool.id)
         queue.choose(destination, for: group.id)
@@ -756,7 +822,7 @@ final class RouterModel {
         if open { begin(jobs, overrides: edits) }
     }
 
-    private func begin(_ jobs: [OpenJob], overrides: [UUID: String]) {
+    private func begin(_ jobs: [OpenJob], overrides: [UUID: String], trial: Bool = false) {
         guard !busy else { return }
         busy = true
         error = nil
@@ -778,7 +844,7 @@ final class RouterModel {
                                                overrides: overrides)
                     let opened = Set(result.opened)
                     failures += result.errors
-                    if !opened.isEmpty, let destination = job.destination {
+                    if !trial, !opened.isEmpty, let destination = job.destination {
                         recordOpening(destination, type: job.type, seen: &recorded)
                     }
                     for item in batch {
@@ -795,9 +861,15 @@ final class RouterModel {
                 }
             }
             if !recorded.isEmpty { OpenlyPreferences.openingHistory = history }
-            updateAfterRemoval {
-                queue.complete(completed)
-                detailedQueue?.complete(completed)
+            if trial {
+                trialResult = failures.isEmpty
+                    ? "试开请求已提交，请检查目标应用的实际结果。打开项和次数均已保留；再次打开可能产生重复窗口或标签。"
+                    : "试开未全部完成：" + failures.joined(separator: "；") + "。打开项和次数均已保留。"
+            } else {
+                updateAfterRemoval {
+                    queue.complete(completed)
+                    detailedQueue?.complete(completed)
+                }
             }
             busy = false
             if !failures.isEmpty { error = failures.joined(separator: "\n") }
