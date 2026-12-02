@@ -1,9 +1,5 @@
 'use strict';
 
-if (typeof importScripts === 'function' && !globalThis.OpenlyExtension) {
-  importScripts('site-rules.js', 'extension-api.js', 'browser-targets.js');
-}
-
 const { api, settings } = OpenlyExtension;
 let writes = Promise.resolve();
 

@@ -8,6 +8,7 @@
   let refreshGeneration = 0;
   let userClick;
   let rootListeners;
+  let contextInvalidated = false;
   let observedRoots = new WeakSet();
   const capturedClicks = new WeakSet();
   const observer = new MutationObserver(records => {
@@ -96,17 +97,45 @@
   });
 
   async function refresh() {
+    if (contextInvalidated) return;
     const generation = ++refreshGeneration;
-    const next = await settings();
+    let next;
+    try {
+      next = await settings();
+    } catch (error) {
+      if (invalidateContext(error)) return;
+      console.error('Openly could not read routing settings', error);
+      return;
+    }
     if (generation !== refreshGeneration) return;
     preferences = next;
     updateLinkObservers();
     if (preferences.chooser !== 'off' && OpenlySites.enabled(preferences, location.hostname)) {
-      const response = await api.runtime.sendMessage({ kind: 'status' }).catch(() => null);
+      const response = await sendMessage({ kind: 'status' });
       if (generation !== refreshGeneration) return;
       nativeStatus = response?.enabled;
     }
     updateLinkObservers();
+  }
+
+  function invalidateContext(error) {
+    if (!api.runtime?.id || /extension context invalidated/i.test(error?.message ?? '')) {
+      contextInvalidated = true;
+      refreshGeneration++;
+      overlay?.close();
+      updateLinkObservers();
+    }
+    return contextInvalidated;
+  }
+
+  async function sendMessage(message) {
+    if (contextInvalidated) return null;
+    try {
+      return await api.runtime.sendMessage(message);
+    } catch (error) {
+      invalidateContext(error);
+      return null;
+    }
   }
 
   function showChooser(request) {
@@ -114,16 +143,16 @@
     overlay = OpenlyChooser.show(request, {
       onClose: () => { overlay = undefined; },
       shouldDismiss: () => preferences.dismissOnOutsideClick,
-      openTarget: target => api.runtime.sendMessage({ kind: 'browserOpen', ...target, url: request.url.href }),
-      loadTargets: () => api.runtime.sendMessage({ kind: 'browserTargets' }),
+      openTarget: target => sendMessage({ kind: 'browserOpen', ...target, url: request.url.href }),
+      loadTargets: () => sendMessage({ kind: 'browserTargets' }),
       forward: () => forward(request, true)
     });
   }
 
   async function forward(request, explicit = false) {
-    const result = await api.runtime.sendMessage({
+    const result = await sendMessage({
       kind: 'route', url: request.url.href, disposition: request.disposition, explicit
-    }).catch(() => null);
+    });
     if (!result?.ok) {
       request.open();
       return;
@@ -132,7 +161,7 @@
     const expires = Date.now() + 120_000;
     async function waitForChoice() {
       if (Date.now() >= expires) return;
-      const choice = await api.runtime.sendMessage({ kind: 'decision', token: result.token }).catch(() => null);
+      const choice = await sendMessage({ kind: 'decision', token: result.token });
       if (choice?.open) request.open();
       else if (choice?.ok && !choice.done) setTimeout(waitForChoice, 2200);
     }
@@ -140,7 +169,7 @@
   }
 
   function canIntercept() {
-    return Boolean(preferences && preferences.chooser !== 'off' && nativeStatus !== false &&
+    return Boolean(!contextInvalidated && api.runtime?.id && preferences && preferences.chooser !== 'off' && nativeStatus !== false &&
       OpenlySites.enabled(preferences, location.hostname));
   }
 
@@ -162,7 +191,7 @@
     event.preventDefault();
     handle({
       url, x: Number(details.x) || 0, y: Number(details.y) || 0, disposition: 'newTab',
-      open: () => api.runtime.sendMessage({ kind: 'continue', url: url.href, noOpener: true })
+      open: () => sendMessage({ kind: 'continue', url: url.href, noOpener: true })
     });
   });
 
@@ -189,7 +218,7 @@
       disposition: newTab ? 'newTab' : window === window.top ? 'sameTab' : 'frame',
       open: () => {
         if (!newTab) location.assign(url.href);
-        else api.runtime.sendMessage({ kind: 'continue', url: url.href,
+        else sendMessage({ kind: 'continue', url: url.href,
           noOpener: !link.relList?.contains('opener') });
       }
     };

@@ -28,6 +28,6 @@ for browser in ('Firefox', 'Safari'):
         # Keep Safari's portable DOM path while MAIN-world support is verified.
         manifest['content_scripts'] = manifest['content_scripts'][:1]
     for source in SOURCE.iterdir():
-        if source.is_file() and source.name not in ('manifest.json', 'bridge.html', 'bridge.js'):
+        if source.is_file() and source.name not in ('manifest.json', 'bridge.html', 'bridge.js', 'chromium-worker.js'):
             shutil.copy2(source, folder / source.name)
     (folder / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
