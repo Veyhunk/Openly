@@ -988,7 +988,7 @@ if (embedded) {
       <tbody>
       <tr>
       <td>打开窗口</td>
-      <td>W 关闭、F 搜索、R 刷新、M 极简／高级、V 横向／纵向、B 浏览器窗口</td>
+      <td>W 关闭、F 搜索、R 刷新、M 极简／高级、V 横向／纵向</td>
       </tr>
       <tr>
       <td>多开底栏</td>
@@ -1476,7 +1476,6 @@ function verticalApplications() {
 }
 function openingSection(title = "") {
   const controls = advanced ? `<div class="view-control" role="group" aria-label="高级打开方式视图">
-    ${button("浏览器窗口","browser-overview",'title="检查浏览器窗口"',"icon")}
     ${[["horizontal","▦","横向视图"],["vertical","☷","纵向视图"]].map(([id,glyph,label])=>
       button(glyph,"view:"+id,pressed(openingView===id)+` aria-label="${label}" title="${label}"`,"icon")
     ).join("")}</div>` : "";
@@ -2046,7 +2045,6 @@ function shortcutTargets(){
   targets.u=visible('[data-action="regroup"],[data-action="ungroup"]');
   targets.m=visible('[data-mode]:not(:checked) + span');
   targets.v=visible('[data-action^="view:"][aria-pressed="false"]');
-  targets.b=visible('[data-action="browser-overview"]');
   targets.w=visible('[data-action="close-window"]');
   const item=selectedID || current()?.items[0]?.[0];
   if(item) targets.l=visible('[data-action="locate:'+item+'"]');
@@ -2165,7 +2163,6 @@ preview.addEventListener("click",event=>{
       if (itemCount() === 1) {submitOpening("group",action);return;}
       break;
     case "close-window":closeDemoWindow();return;
-    case "browser-overview":document.querySelector(".settings-preview").hidden=false; settingsFrame.contentWindow.postMessage({kind:"openly-settings-pane",pane:"permissions"},"*"); document.querySelector("#settings-title").scrollIntoView({block:"start"});return;
     case "count":showItemDetails(id,"count");return;
     case "search":showSearch();return;
     case "refresh":tell("模拟刷新完成，已保留分组与打开方式。");break;

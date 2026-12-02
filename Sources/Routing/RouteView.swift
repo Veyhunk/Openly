@@ -38,8 +38,6 @@ struct RouteView: View {
     @NativeState private var showTools = false
     @NativeState private var profileID: String?
     @NativeState private var pendingKeyboardApp: AppInfo?
-    @NativeState private var showBrowserWindows = false
-    @NativeState private var browserWindowAppID = ""
     @NativeState private var width: CGFloat = 560
     @NativeState private var moving: MovingItem?
     @NativeState private var itemDetail: ItemDetail?
@@ -387,7 +385,6 @@ struct RouteView: View {
                 }
                 Spacer(minLength: 0)
                 if model.advancedMode {
-                    if !automationBrowsers.isEmpty { browserWindowsButton }
                     Picker("高级视图", selection: $model.layout) {
                         ForEach(OpeningLayout.allCases) { layout in
                             Image(systemName: layout.symbol).accessibilityLabel(layout.rawValue).tag(layout)
@@ -430,102 +427,6 @@ struct RouteView: View {
                 .onChange(of: focus) {
                     if case .app(let id) = focus { proxy.scrollTo(id) }
                 }
-        }
-    }
-
-    private var automationBrowsers: [AppInfo] {
-        model.candidates.filter { RouterModel.supportsBrowserWindows($0.id) }
-    }
-
-    private var browserWindowsButton: some View {
-        Button("浏览器窗口", systemImage: "macwindow") {
-            let candidates = automationBrowsers
-            let preferred = candidates.first(where: { $0.id == model.visibleApp?.id })
-                ?? candidates.first(where: { candidate in
-                    !NSRunningApplication.runningApplications(withBundleIdentifier: candidate.id).isEmpty
-                }) ?? candidates.first
-            browserWindowAppID = preferred?.id ?? ""
-            showBrowserWindows = true
-            if let preferred { model.loadTargets(for: preferred) }
-        }
-        .focusEffectDisabled()
-        .popover(isPresented: $showBrowserWindows) {
-            VStack(alignment: .leading, spacing: 12) {
-                Picker("浏览器", selection: $browserWindowAppID) {
-                    ForEach(automationBrowsers) { app in Text(app.name).tag(app.id) }
-                }
-                if let app = automationBrowsers.first(where: { $0.id == browserWindowAppID }) {
-                    let sections = sections(for: app, windowsOnly: true)
-                    if !sections.isEmpty {
-                        ScrollView {
-                            VStack(alignment: .leading, spacing: 10) {
-                                ForEach(sections, id: \.id) { section in
-                                    Text(section.title).font(.callout.weight(.semibold)).foregroundStyle(.secondary)
-                                    ForEach(section.options) { option in
-                                        VStack(alignment: .leading, spacing: 6) {
-                                            Button {
-                                                model.choose(option, app: app)
-                                                if model.isSingle && !model.selectedAssessment.needsConfirmation {
-                                                    showBrowserWindows = false
-                                                }
-                                            } label: {
-                                                Text(option.title).frame(maxWidth: .infinity, alignment: .leading)
-                                            }.help(option.title)
-                                            openingAssessment(option, app: app)
-                                        }
-                                    }
-                                }
-                            }
-                        }.frame(maxHeight: 280)
-                    }
-                    if sections.contains(where: { $0.id == "ax-windows" }) {
-                        Text("辅助功能会先激活所选窗口，再由浏览器按默认方式打开。")
-                            .font(.callout).foregroundStyle(.secondary)
-                    }
-                    if sections.isEmpty, model.browserAXTargets[app.id]?.needsPermission == true {
-                        Text("授权辅助功能后可尝试读取和激活浏览器窗口。")
-                            .font(.callout).foregroundStyle(.secondary)
-                    }
-                    if model.details[app.id]?.loading == true {
-                        ProgressView("读取浏览器身份…").controlSize(.small)
-                    }
-                    if let targets = model.automationTargets[app.id] {
-                        if sections.isEmpty, let message = targets.message {
-                            Text(message).font(.callout).foregroundStyle(.secondary)
-                        }
-                        if targets.canRequest {
-                            Button("请求自动化权限…") {
-                                model.loadBrowserAutomation(for: app.id, requested: true)
-                            }.buttonStyle(.borderedProminent)
-                        }
-                    }
-                    if BrowserService.isChromium(app.id),
-                       model.details[app.id]?.needsBrowserSetup == true || sections.contains(where: { $0.id == "native-windows" }) {
-                        Button("连接扩展以识别窗口账号…") {
-                            showBrowserWindows = false
-                            model.onShowBrowserSettings?()
-                        }.buttonStyle(.link)
-                    }
-                }
-                HStack {
-                    Button("权限设置…") { showBrowserWindows = false; model.onShowPermissions?() }
-                    Spacer()
-                    Button("刷新", systemImage: "arrow.clockwise") {
-                        model.refreshApps()
-                        if let app = automationBrowsers.first(where: { $0.id == browserWindowAppID }) {
-                            model.loadTargets(for: app)
-                        }
-                    }
-                }
-            }
-            .padding(16)
-            .frame(width: 370)
-            .focusEffectDisabled()
-            .onChange(of: browserWindowAppID) {
-                if let app = automationBrowsers.first(where: { $0.id == browserWindowAppID }) {
-                    model.loadTargets(for: app)
-                }
-            }
         }
     }
 
@@ -722,13 +623,9 @@ struct RouteView: View {
         var options: [RouteOption]
     }
 
-    private func sections(for app: AppInfo, windowsOnly: Bool = false) -> [OptionSection] {
+    private func sections(for app: AppInfo) -> [OptionSection] {
         var results: [OptionSection] = []
         for option in model.options(for: app) {
-            if windowsOnly && option.scriptWindow == nil && option.mode != "browserAXWindow"
-                && (option.browserWindowID == nil || option.groupID != nil) {
-                continue
-            }
             let key: String
             switch option.mode {
             case "temporary": key = "temporary"
@@ -804,7 +701,6 @@ struct RouteView: View {
                 HStack(spacing: 12) {
                     if model.isSingle {
                         Button("继续打开") {
-                            showBrowserWindows = false
                             model.continueSelectedOpening()
                         }.buttonStyle(.borderedProminent).disabled(model.busy)
                     }
