@@ -111,6 +111,13 @@ struct RouteView: View {
     private var panelContent: some View {
         VStack(spacing: 8) {
             header.focusEffectDisabled()
+            if let origin = model.currentBrowserOrigin {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("[当前]").font(.caption).foregroundStyle(.secondary)
+                    Button(origin.title, action: model.openCurrentBrowserLink).disabled(model.busy)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
             if showSearch { searchField.focusEffectDisabled() }
             if !model.isSingle, model.queue.grouped { groupBar.focusEffectDisabled() }
             if model.isSingle { openingPane }

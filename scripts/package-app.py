@@ -43,16 +43,63 @@ info = {
     'CFBundleIconFile': 'AppIcon', 'LSMinimumSystemVersion': '14.0',
     'NSHighResolutionCapable': True, 'NSAppleEventsUsageDescription': 'Openly 根据你的选择将文件或链接打开到指定窗口，或在终端中打开目录和命令。'
 }
+safari_group = os.environ.get('OPENLY_SAFARI_APP_GROUP')
+signing_identity = os.environ.get('OPENLY_SIGNING_IDENTITY') or '-'
+if safari_group:
+    if signing_identity == '-':
+        raise SystemExit('Safari 的 Openly 原生对接需要 OPENLY_SIGNING_IDENTITY 和同团队的 App Group')
+    info['OpenlySafariAppGroup'] = safari_group
 info.update({
-    'CFBundleURLTypes': [{'CFBundleURLName': 'Web links', 'CFBundleURLSchemes': ['http', 'https'], 'CFBundleTypeRole': 'Viewer'}],
+    'CFBundleURLTypes': [{'CFBundleURLName': 'Web links', 'CFBundleURLSchemes': ['http', 'https', 'openly-route'], 'CFBundleTypeRole': 'Viewer'}],
     'CFBundleDocumentTypes': [{'CFBundleTypeName': 'Files', 'CFBundleTypeRole': 'Viewer', 'LSHandlerRank': 'None', 'LSItemContentTypes': ['public.data', 'public.content'], 'CFBundleTypeExtensions': extensions}]
 })
 (contents / 'Info.plist').write_bytes(plistlib.dumps(info))
 atomic_copy(bin_dir / 'OpenlyBridge', app / 'Contents/MacOS/OpenlyBridge')
 shutil.copytree(root / 'BrowserExtension', app / 'Contents/Resources/BrowserExtension', dirs_exist_ok=True)
-signing_identity = os.environ.get('OPENLY_SIGNING_IDENTITY') or '-'
-for binary in [app / 'Contents/MacOS/OpenlyBridge', app]:
-    subprocess.run(['codesign', '--force', '--sign', signing_identity, str(binary)], check=True)
+subprocess.run([sys.executable, str(root / 'scripts/package-browser-extensions.py'),
+                str(contents / 'Resources' / 'BrowserExtensions')], check=True)
+subprocess.run(['codesign', '--force', '--sign', signing_identity, str(app / 'Contents/MacOS/OpenlyBridge')], check=True)
+app_sign_options = []
+extension = contents / 'PlugIns' / 'OpenlySafari.appex'
+if not safari_group and extension.is_dir():
+    shutil.rmtree(extension)
+if safari_group:
+    extension_contents = extension / 'Contents'
+    executable = extension_contents / 'MacOS' / 'OpenlySafari'
+    executable.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(contents / 'Resources' / 'BrowserExtensions' / 'Safari',
+                    extension_contents / 'Resources', dirs_exist_ok=True)
+    extension_info = {
+        'CFBundleIdentifier': 'com.openly.app.Safari',
+        'CFBundleName': 'Openly Safari',
+        'CFBundleDisplayName': 'Openly',
+        'CFBundleExecutable': 'OpenlySafari',
+        'CFBundlePackageType': 'XPC!',
+        'CFBundleShortVersionString': version,
+        'CFBundleVersion': build,
+        'LSMinimumSystemVersion': '14.0',
+        'OpenlySafariAppGroup': safari_group,
+        'NSExtension': {
+            'NSExtensionPointIdentifier': 'com.apple.Safari.web-extension',
+            'NSExtensionPrincipalClass': 'SafariWebExtensionHandler'
+        }
+    }
+    (extension_contents / 'Info.plist').write_bytes(plistlib.dumps(extension_info))
+    subprocess.run(['swiftc', '-parse-as-library', '-O', '-emit-executable',
+                    '-target', os.uname().machine + '-apple-macos14.0',
+                    '-Xlinker', '-e', '-Xlinker', '_NSExtensionMain',
+                    str(root / 'BridgeHost' / 'BrowserLinkBridge.swift'),
+                    str(root / 'SafariExtension' / 'SafariWebExtensionHandler.swift'),
+                    '-o', str(executable)], check=True)
+    extension_entitlements = root / '.build' / 'safari-extension.entitlements'
+    app_entitlements = root / '.build' / 'safari-app.entitlements'
+    groups = {'com.apple.security.application-groups': [safari_group]}
+    extension_entitlements.write_bytes(plistlib.dumps({**groups, 'com.apple.security.app-sandbox': True}))
+    app_entitlements.write_bytes(plistlib.dumps(groups))
+    subprocess.run(['codesign', '--force', '--sign', signing_identity, '--entitlements',
+                    str(extension_entitlements), str(extension)], check=True)
+    app_sign_options = ['--entitlements', str(app_entitlements)]
+subprocess.run(['codesign', '--force', '--sign', signing_identity, *app_sign_options, str(app)], check=True)
 subprocess.run(['codesign', '--verify', '--deep', '--strict', str(app)], check=True)
 (root / '.build' / 'openly-signing-identity').write_text(signing_identity + '\n')
 print(app)

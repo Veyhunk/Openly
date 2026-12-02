@@ -29,6 +29,20 @@ struct OpenDestination: Equatable {
     var toolID: UUID?
 }
 
+struct BrowserLinkOrigin: Codable, Sendable {
+    let browser: String
+    let disposition: String
+
+    var title: String {
+        let destination = switch disposition {
+        case "newTab": "新标签页"
+        case "frame": "当前框架"
+        default: "当前标签页"
+        }
+        return "\(browser) · \(destination)"
+    }
+}
+
 struct OpenRequest: Identifiable, Hashable {
     let id = UUID()
     let url: URL

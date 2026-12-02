@@ -4,6 +4,7 @@ import SwiftUI
 struct BrowserExtensionDiagnosticsView: View {
     @Bindable var store: AppStore
     @NativeState private var browser = ExtensionBrowser.chrome
+    @NativeState private var firefoxConnected = BrowserBridge.firefoxHostConfigured
 
     var body: some View {
         GroupBox("浏览器扩展与对接") {
@@ -14,6 +15,33 @@ struct BrowserExtensionDiagnosticsView: View {
                     ForEach(ExtensionBrowser.allCases, id: \.self) { Text($0.name).tag($0) }
                 }
                 BrowserProfileDiagnostics(store: store, browser: browser).id(browser)
+                Divider()
+                LabeledContent("Firefox") {
+                    HStack {
+                        Text(firefoxConnected ? "原生桥已注册" : "原生桥未注册").foregroundStyle(.secondary)
+                        Button("连接扩展") {
+                            do { try BrowserBridge.installFirefoxHost(); firefoxConnected = true }
+                            catch { store.error = error.localizedDescription }
+                        }
+                        if let folder = BrowserBridge.firefoxExtensionFolder {
+                            Button("显示扩展文件夹") {
+                                NSWorkspace.shared.activateFileViewerSelecting([folder])
+                            }
+                        }
+                    }
+                }
+                Text("可在 Firefox 的 about:debugging 临时加载扩展的 manifest.json。")
+                    .font(.caption).foregroundStyle(.secondary)
+                if let folder = BrowserBridge.safariExtensionFolder {
+                    Divider()
+                    LabeledContent("Safari") {
+                        Button("显示扩展文件夹") { NSWorkspace.shared.activateFileViewerSelecting([folder]) }
+                    }
+                    Text(Bundle.main.object(forInfoDictionaryKey: "OpenlySafariAppGroup") != nil
+                         ? "在 Safari 的扩展设置中启用 Openly。"
+                         : "可在支持临时加载的 Safari 版本中测试页面内询问。原生转发需要签名的 Safari 扩展。")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }

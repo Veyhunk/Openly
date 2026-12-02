@@ -131,9 +131,33 @@ final class RouterModel {
 
     private var requiresExplicitChoice = false
 
-    func enqueue(_ urls: [URL], explicitlyRequested: Bool = false) {
+    private var browserLinks: [UUID: (origin: BrowserLinkOrigin, token: UUID, folder: URL, expires: Date)] = [:]
+
+    var currentBrowserOrigin: BrowserLinkOrigin? {
+        guard let item = selectedItem, let link = browserLinks[item.id], link.expires > Date() else { return nil }
+        return link.origin
+    }
+
+    func openCurrentBrowserLink() {
+        guard !busy, let item = selectedItem, let link = browserLinks[item.id],
+              link.expires > Date() else { return }
+        let receipt = link.folder.appendingPathComponent(link.token.uuidString + ".open-original")
+        do {
+            try Data().write(to: receipt, options: .atomic)
+            browserLinks.removeValue(forKey: item.id)
+            remove([item])
+        } catch {
+            self.error = "无法将链接交回来源浏览器"
+        }
+    }
+
+    func enqueue(_ urls: [URL], explicitlyRequested: Bool = false,
+                 browserLink: (origin: BrowserLinkOrigin, token: UUID, folder: URL)? = nil) {
         requiresExplicitChoice = requiresExplicitChoice || explicitlyRequested
-        let requests = queue.append(urls, mergeRepeated: settings.mergeIdenticalRequests)
+        let requests = queue.append(urls, mergeRepeated: browserLink == nil && settings.mergeIdenticalRequests)
+        if let browserLink, let request = requests.first {
+            browserLinks[request.id] = (browserLink.origin, browserLink.token, browserLink.folder, Date().addingTimeInterval(120))
+        }
         detailedQueue?.appendRequests(requests)
         if activeGroup == nil { activate(groups.first?.id) }
         onItemsChanged?(items.count)
@@ -380,6 +404,7 @@ final class RouterModel {
     private func updateAfterRemoval(_ remove: () -> Void) {
         let previous = groups.firstIndex { $0.id == activeGroupID } ?? 0
         remove()
+        finishRemovedBrowserLinks()
         onItemsChanged?(items.count)
         if activeGroup == nil {
             activate(groups.isEmpty ? nil : groups[min(previous, groups.count - 1)].id)
@@ -994,10 +1019,21 @@ final class RouterModel {
         history[type.key, default: [:]][key] = record
     }
 
+    private func finishRemovedBrowserLinks() {
+        guard !browserLinks.isEmpty else { return }
+        let remaining = Set(items.map(\.id))
+        for id in browserLinks.keys.filter({ !remaining.contains($0) }) {
+            guard let link = browserLinks.removeValue(forKey: id), link.expires > Date() else { continue }
+            let receipt = link.folder.appendingPathComponent(link.token.uuidString + ".route-finished")
+            try? Data().write(to: receipt, options: .atomic)
+        }
+    }
+
     func cancelAll() {
         appTask?.cancel()
         invalidateTargets()
         queue.remove(Set(items.map(\.id)))
+        finishRemovedBrowserLinks()
     }
 }
 

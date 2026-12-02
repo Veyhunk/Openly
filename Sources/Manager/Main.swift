@@ -51,6 +51,7 @@ struct OpenlyMain {
             _ = try await NSWorkspace.shared.open([url], withApplicationAt: app, configuration: config)
         }
         clipboard.start()
+        syncSafariTakeoverPreference()
         installMenus()
         configureStatusItem()
         startupWindowTask = Task { [weak self] in
@@ -66,10 +67,56 @@ struct OpenlyMain {
         return true
     }
     func application(_ application: NSApplication, open urls: [URL]) {
-        route(urls, explicitlyRequested: false)
+        route(urls.filter { $0.scheme != "openly-route" }, explicitlyRequested: false)
+        for url in urls where url.scheme == "openly-route" { acceptBrowserLink(url) }
     }
 
-    private func route(_ urls: [URL], explicitlyRequested: Bool) {
+    private var safariAppGroup: String? {
+        Bundle.main.object(forInfoDictionaryKey: "OpenlySafariAppGroup") as? String
+    }
+
+    private func syncSafariTakeoverPreference() {
+        if let group = safariAppGroup {
+            UserDefaults(suiteName: group)?.set(OpenlyPreferences.takeoverEnabled, forKey: "Openly.takeoverEnabled")
+        }
+    }
+
+    private func acceptBrowserLink(_ requestURL: URL) {
+        guard requestURL.pathComponents.count == 2,
+              let token = UUID(uuidString: requestURL.lastPathComponent) else { return }
+        let root: URL
+        if requestURL.host == "link" {
+            root = StateFiles.root
+        } else if requestURL.host == "safari", let group = safariAppGroup,
+                  let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) {
+            root = container
+        } else {
+            return
+        }
+        let folder = root.appendingPathComponent("bridge")
+        struct Incoming: Decodable {
+            let url: URL
+            let browser: String
+            let disposition: String
+            let explicit: Bool
+            let expires: Double
+        }
+        let file = folder.appendingPathComponent(token.uuidString + ".incoming")
+        guard let data = try? Data(contentsOf: file),
+              let request = try? JSONDecoder().decode(Incoming.self, from: data),
+              request.expires > Date().timeIntervalSince1970,
+              ["http", "https"].contains(request.url.scheme?.lowercased() ?? ""),
+              request.url.host?.isEmpty == false, request.url.user == nil, request.url.password == nil,
+              ["Chrome", "Edge", "Firefox", "Safari"].contains(request.browser),
+              ["sameTab", "newTab", "frame"].contains(request.disposition),
+              request.explicit || OpenlyPreferences.takeoverEnabled,
+              (try? FileManager.default.removeItem(at: file)) != nil else { return }
+        let origin = BrowserLinkOrigin(browser: request.browser, disposition: request.disposition)
+        route([request.url], explicitlyRequested: true, browserLink: (origin, token, folder))
+    }
+
+    private func route(_ urls: [URL], explicitlyRequested: Bool,
+                       browserLink: (origin: BrowserLinkOrigin, token: UUID, folder: URL)? = nil) {
         let valid = urls.filter { $0.isFileURL || ["http", "https"].contains($0.scheme?.lowercased() ?? "") }
         guard !valid.isEmpty else { return }
         receivedOpen = true
@@ -82,13 +129,13 @@ struct OpenlyMain {
             return
         }
         if let router {
-            router.enqueue(valid, explicitlyRequested: explicitlyRequested)
+            router.enqueue(valid, explicitlyRequested: explicitlyRequested, browserLink: browserLink)
             if !router.busy && !router.showCommandEditor { showChooser() }
             return
         }
         let router = RouterModel()
         self.router = router
-        router.enqueue(valid, explicitlyRequested: explicitlyRequested)
+        router.enqueue(valid, explicitlyRequested: explicitlyRequested, browserLink: browserLink)
         let single = router.isSingle
         let window = makeWindow(title: "选择打开方式", size: chooserSize(single: single, on: NSScreen.main))
         window.styleMask.insert(.fullSizeContentView)
@@ -381,7 +428,11 @@ struct OpenlyMain {
     @objc func toggleTakeover() { OpenlyPreferences.takeoverEnabled.toggle(); configureStatusItem() }
     @objc func toggleAdvancedMode() { OpenlyPreferences.advancedRoutingMode.toggle(); configureStatusItem() }
     @objc func openPreferences() { showManager() }
-    @objc func preferencesChanged() { applyActivationPolicy(); configureStatusItem() }
+    @objc func preferencesChanged() {
+        syncSafariTakeoverPreference()
+        applyActivationPolicy()
+        configureStatusItem()
+    }
     func applyActivationPolicy() {
         let window = managerWindow
         let shouldRestoreFocus = window?.isVisible == true && window?.isKeyWindow == true

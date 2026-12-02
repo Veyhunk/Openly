@@ -15,11 +15,29 @@ func readExactly(_ count: Int) -> Data? {
     }
     return data
 }
+func launchOpenly(_ token: String) throws -> Bool {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+    process.arguments = ["-b", "com.openly.app", "openly-route://link/" + token]
+    process.standardError = FileHandle.nullDevice
+    process.standardOutput = FileHandle.nullDevice
+    try process.run()
+    process.waitUntilExit()
+    return process.terminationStatus == 0
+}
+
 while let header = readExactly(4) {
     let length = header.withUnsafeBytes { UInt32(littleEndian: $0.loadUnaligned(as: UInt32.self)) }
     guard length > 0, length < 1_048_576, let body = readExactly(Int(length)) else { break }
-    guard let message = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any],
-          let token = message["token"] as? String, UUID(uuidString: token) != nil else { reply(["error": "Invalid request"]); continue }
+    guard let message = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] else {
+        reply(["error": "Invalid request"]); continue
+    }
+    if ["route", "routeStatus", "routeDecision"].contains(message["action"] as? String ?? "") {
+        let enabled = UserDefaults(suiteName: "com.openly.app")?.object(forKey: "Openly.takeoverEnabled") as? Bool ?? true
+        reply(routeReply(message, root: root, enabled: enabled, launch: launchOpenly))
+        continue
+    }
+    guard let token = message["token"] as? String, UUID(uuidString: token) != nil else { reply(["error": "Invalid request"]); continue }
     let action = message["action"] as? String
     let requestURL = root.appendingPathComponent(token + ".json")
     let claimedURL = root.appendingPathComponent(token + ".claimed.json")

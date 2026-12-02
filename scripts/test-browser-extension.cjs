@@ -29,3 +29,30 @@ async function run(request, overrides = {}, token = '12345678-1234-1234-1234-123
   const invalid = await run({action:'list'},{},'bad'); assert.equal(invalid.sent.length,0);
   console.log('PASS: 6 extension scenarios (list, group routing, local file, stale target, partial failure, invalid token)');
 })().catch(e=>{console.error(e);process.exit(1)});
+
+// Site entries intentionally group independent exact and wildcard rules.
+require('../BrowserExtension/site-rules.js');
+const sites = globalThis.OpenlySites;
+{
+  const check = require('node:assert/strict');
+  const rules = ['https://docs.example.com/help', '*.example.org'].map(sites.normalize);
+  check.deepEqual(rules, ['docs.example.com', '*.example.org']);
+  const allow = [{ id: 'entry', rules }];
+  const settings = { ...sites.defaults, allow };
+  check.equal(sites.enabled(settings, 'docs.example.com'), true);
+  check.equal(sites.enabled(settings, 'news.example.org'), true);
+  check.equal(sites.enabled(settings, 'example.org'), false);
+  check.equal(sites.enabled(settings, 'badexample.org'), false);
+  check.equal(sites.enabled({ ...settings, block: [{ rules, ignore: true }] }, 'news.example.org'), false);
+  check.equal(sites.enabled({ ...settings, mode: 'block', block: allow }, 'news.example.org'), false);
+  for (const { rule, examples } of sites.suggestions('www.example.com')) {
+    check.ok(examples.every(host => sites.matches(rule, host)));
+  }
+  check.ok(sites.suggestions('news.example.com').some(item => item.rule === '*.example.com'));
+  check.ok(!sites.suggestions('example.co.uk').some(item => item.rule === '*.co.uk'));
+  check.equal(sites.normalize('https://*.example.com/path'), '*.example.com');
+  check.equal(sites.enabled({ ...settings, allow: [{ rules, excludedHosts: ['news.example.org'] }] }, 'news.example.org'), false);
+  check.equal(sites.normalize('file:///tmp/image.png'), null);
+  check.equal(sites.normalize('https://name:secret@example.com'), null);
+  console.log('PASS: website rule normalization, grouped matching, wildcard examples and ignore overrides');
+}

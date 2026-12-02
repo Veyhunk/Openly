@@ -35,7 +35,8 @@ needs_build() {
     return 0
   fi
   if find "$PROJECT_DIR/Sources" "$PROJECT_DIR/BridgeHost" "$PROJECT_DIR/BrowserExtension" \
-      "$PROJECT_DIR/Package.swift" "$PROJECT_DIR/scripts/package-app.py" \
+      "$PROJECT_DIR/SafariExtension" "$PROJECT_DIR/Package.swift" "$PROJECT_DIR/scripts/package-app.py" \
+      "$PROJECT_DIR/scripts/package-browser-extensions.py" \
       -type f -newer "$BUILD_BINARY" -print -quit 2>/dev/null | grep . >/dev/null; then
     return 0
   fi

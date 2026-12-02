@@ -15,6 +15,12 @@ with tempfile.TemporaryDirectory(prefix='openly-bridge-test-') as directory:
         result = subprocess.run([binary], input=struct.pack('<I', len(data)) + data, capture_output=True, check=True, env=env)
         length = struct.unpack('<I', result.stdout[:4])[0]
         return json.loads(result.stdout[4:4 + length])
+    assert send({'action': 'routeStatus'}).get('ok') is True
+    assert 'error' in send({'action': 'route', 'url': 'file:///tmp/example', 'disposition': 'newTab', 'explicit': True})
+    decision = str(uuid.uuid4())
+    (folder / (decision + '.open-original')).write_bytes(b'')
+    assert send({'action': 'routeDecision', 'token': decision}) == {'ok': True, 'open': True}
+    assert send({'action': 'routeDecision', 'token': decision}) == {'ok': True, 'open': False}
     assert send({'token': '../../arbitrary', 'action': 'claim'}) == {'error': 'Invalid request'}
     token = str(uuid.uuid4()); request = {'expires': time.time() + 30, 'action': 'list'}
     (folder / (token + '.json')).write_text(json.dumps(request))

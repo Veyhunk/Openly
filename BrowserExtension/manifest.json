@@ -2,8 +2,61 @@
   "manifest_version": 3,
   "name": "Openly Browser Routing",
   "version": "1.0.0",
-  "description": "Select Chrome or Edge windows and tab groups from Openly.",
-  "permissions": ["tabs", "tabGroups", "nativeMessaging"],
+  "description": "Choose where to open links and route them through Openly.",
+  "permissions": [
+    "tabs",
+    "tabGroups",
+    "nativeMessaging",
+    "storage"
+  ],
   "incognito": "spanning",
-  "web_accessible_resources": [{"resources": ["bridge.html"], "matches": ["<all_urls>"]}]
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "bridge.html"
+      ],
+      "matches": [
+        "<all_urls>"
+      ]
+    }
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Openly"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "options_ui": {
+    "page": "settings.html",
+    "open_in_tab": true
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "js": [
+        "site-rules.js",
+        "extension-api.js",
+        "list-dialog.js",
+        "content.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true
+    },
+    {
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "js": [
+        "page-script.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true,
+      "world": "MAIN"
+    }
+  ]
 }

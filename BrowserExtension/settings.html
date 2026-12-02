@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>Openly 扩展设置</title>
+<link rel="stylesheet" href="extension.css">
+<main>
+<h1>Openly 扩展设置</h1>
+<label>在哪里询问
+<select id="chooser">
+  <option value="off">关闭</option>
+  <option value="page">在页面内询问</option>
+  <option value="native">在 Openly 中询问</option>
+</select></label>
+<fieldset><legend>拦截哪些操作</legend>
+<label><input type="checkbox" id="links"> 普通跨站链接</label>
+<label><input type="checkbox" id="sameSite"> 包含站内普通链接</label>
+<label><input type="checkbox" id="newTabs"> 明确打开新标签页的链接</label>
+<label><input type="checkbox" id="other"> 图片热区和 SVG 链接</label>
+<label><input type="checkbox" id="scripts"> 点击触发的 JavaScript 新窗口</label>
+</fieldset>
+<label>哪些网站启用
+<select id="mode">
+  <option value="allow">白名单模式</option>
+  <option value="block">黑名单模式</option>
+</select></label>
+<p>名单按链接来源页面的域名匹配。浏览器还需授予对应网站访问权限。</p>
+<section id="allow"></section>
+<section id="block"></section>
+<p id="feedback" role="status"></p>
+</main>
+<script src="site-rules.js"></script>
+<script src="extension-api.js"></script>
+<script src="list-dialog.js"></script>
+<script src="settings.js"></script>
+</html>

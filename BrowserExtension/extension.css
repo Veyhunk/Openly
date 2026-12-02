@@ -1,0 +1,14 @@
+:root { color-scheme: light dark; font: menu; }
+body { margin: 0; }
+main { padding: 16px; max-width: 640px; margin: auto; }
+#popup { width: 320px; }
+h1 { font-size: 1.25em; margin-block: 0 12px; }
+h2 { font-size: 1.1em; }
+label { display: block; margin-block: 8px; }
+button, select, textarea { font: inherit; }
+button { margin: 3px; padding: 4px 8px; }
+small { display: block; opacity: .8; }
+dialog { width: min(430px, 88vw); box-sizing: border-box; padding: 16px; border: 1px solid GrayText; border-radius: 9px; }
+dialog textarea { width: 100%; box-sizing: border-box; min-height: 65px; }
+.actions { display: flex; justify-content: flex-end; }
+.rule-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }

@@ -149,6 +149,45 @@ struct BrowserBridgeOpenError: LocalizedError {
         return folder
     }
 
+    static let firefoxExtensionID = "openly-routing@openly.app"
+    static var firefoxExtensionFolder: URL? { packagedExtensionFolder("Firefox") }
+    static var safariExtensionFolder: URL? { packagedExtensionFolder("Safari") }
+
+    private static func packagedExtensionFolder(_ browser: String) -> URL? {
+        guard let folder = Bundle.main.resourceURL?.appendingPathComponent("BrowserExtensions", isDirectory: true)
+            .appendingPathComponent(browser, isDirectory: true),
+            FileManager.default.fileExists(atPath: folder.appendingPathComponent("manifest.json").path)
+        else { return nil }
+        return folder
+    }
+
+    static var firefoxHostConfigured: Bool {
+        let file = firefoxHostFolder.appendingPathComponent("com.openly.bridge.json")
+        guard let data = try? Data(contentsOf: file),
+              let manifest = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let ids = manifest["allowed_extensions"] as? [String],
+              let path = manifest["path"] as? String else { return false }
+        return ids.contains(firefoxExtensionID) && FileManager.default.isExecutableFile(atPath: path)
+    }
+
+    private static var firefoxHostFolder: URL {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/Mozilla/NativeMessagingHosts", isDirectory: true)
+    }
+
+    static func installFirefoxHost() throws {
+        let host = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/OpenlyBridge")
+        guard FileManager.default.isExecutableFile(atPath: host.path) else {
+            throw OpenlyError("请使用完整 Openly.app 配置扩展")
+        }
+        let folder = firefoxHostFolder
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let manifest: [String: Any] = ["name": "com.openly.bridge", "description": "Openly browser routing",
+                                      "path": host.path, "type": "stdio", "allowed_extensions": [firefoxExtensionID]]
+        try JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted])
+            .write(to: folder.appendingPathComponent("com.openly.bridge.json"), options: .atomic)
+    }
+
     static let internalPasteboardType = NSPasteboard.PasteboardType("com.openly.app.clipboard.internal")
 
     @discardableResult
