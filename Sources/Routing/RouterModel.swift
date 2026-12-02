@@ -61,7 +61,6 @@ final class RouterModel {
     var onResume: (() -> Void)?
     var onCancel: (() -> Void)?
     var onShowPermissions: (() -> Void)?
-    var onShowBrowserSettings: (() -> Void)?
     var onItemsChanged: ((Int) -> Void)?
 
     @ObservationIgnored private var detailedQueue: OpenQueue?

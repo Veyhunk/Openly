@@ -155,7 +155,6 @@ struct OpenlyMain {
         router.onCancel = { [weak window] in window?.performClose(nil) }
         router.onWillOpen = { [weak window] in window?.orderOut(nil) }
         router.onResume = { [weak self] in self?.showChooser() }
-        router.onShowBrowserSettings = { [weak self] in self?.showPermissionSection("browser-extensions") }
         router.onShowPermissions = { [weak self] in
             self?.showManager()
             self?.store?.page = "权限设置"
