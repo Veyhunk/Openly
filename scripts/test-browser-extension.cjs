@@ -2,10 +2,11 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
 const code = fs.readFileSync('BrowserExtension/bridge.js', 'utf8');
+const version = JSON.parse(fs.readFileSync('BrowserExtension/manifest.json')).version;
 async function run(request, overrides = {}, token = '12345678-1234-1234-1234-123456789abc') {
   const sent = [], created = [], closed = [];
   const chrome = {
-    runtime: { getManifest: () => ({ version: '1.1.0' }), sendNativeMessage: async (_, m) => { sent.push(m); return m.action === 'claim' ? request : {ok: true}; } },
+    runtime: { getManifest: () => ({ version }), sendNativeMessage: async (_, m) => { sent.push(m); return m.action === 'claim' ? request : {ok: true}; } },
     tabs: { getCurrent: async () => ({id: 99}), create: async x => {created.push(x); return {id: created.length};}, remove: async id => closed.push(id), group: async () => {} },
     windows: { getAll: async () => [{id: 1, incognito: false, tabs: [{id: 2, title:'Work',active:false},{id:99,title:'Openly',active:true}]},{id:3,incognito:false,tabs:[{id:99}]}], get: async id => ({id}), update: async () => {} },
     tabGroups: {query: async () => [{id:4,windowId:1,title:'Group',color:'blue'}],get: async () => ({windowId:1})}
@@ -16,7 +17,7 @@ async function run(request, overrides = {}, token = '12345678-1234-1234-1234-123
 }
 (async () => {
   const list = await run({action:'list'});
-  assert.equal(list.result.extensionVersion, '1.1.0');
+  assert.equal(list.result.extensionVersion, version);
   assert.equal(list.result.windows.length,1); assert.equal(list.result.windows[0].title,'Work'); assert.equal(list.result.windows[0].count,1); assert.equal(list.closed[0],99);
   const open = await run({action:'open',windowId:1,groupId:4,urls:['https://example.com']});
   assert.equal(open.result.ok,true); assert.equal(open.created[0].windowId,1);
@@ -57,3 +58,75 @@ const sites = globalThis.OpenlySites;
   check.equal(sites.normalize('https://name:secret@example.com'), null);
   console.log('PASS: website rule normalization, grouped matching, wildcard examples and ignore overrides');
 }
+
+async function testBrowserTargets() {
+  const code = fs.readFileSync('BrowserExtension/browser-targets.js', 'utf8');
+  const source = { id: 8, windowId: 1, incognito: false };
+  const calls = [];
+  const windows = [
+    { id: 1, type: 'normal', incognito: false },
+    { id: 2, type: 'normal', incognito: false, tabs: [{ active: true, title: 'Work' }] },
+    { id: 3, type: 'normal', incognito: true, tabs: [{ active: true, title: 'Private' }] }
+  ];
+  const context = { URL, OpenlyExtension: { api: {
+    windows: {
+      getAll: async () => windows,
+      get: async id => windows.find(window => window.id === id),
+      create: async data => { calls.push(['window', data]); },
+      update: async () => {}
+    },
+    tabs: {
+      create: async data => { calls.push(['tab', data]); return { id: 12 }; },
+      update: async (id, data) => { calls.push(['update', data]); },
+      group: async data => { calls.push(['group', data]); },
+      remove: async id => { calls.push(['remove', id]); }
+    },
+    tabGroups: {
+      query: async () => [{ id: 15, windowId: 2, title: 'Project' }, { id: 16, windowId: 3, title: 'Private' }],
+      get: async id => ({ id, windowId: 2 })
+    },
+    extension: { isAllowedIncognitoAccess: async () => true },
+    permissions: { contains: async () => true },
+    contextualIdentities: { query: async () => [{ cookieStoreId: 'firefox-container-1', name: 'Work' }] }
+  } } };
+  vm.runInNewContext(code, context);
+  const { list, open } = context.OpenlyBrowserTargets;
+  const url = 'https://example.com/';
+  const available = await list(source);
+  assert.equal(available.newWindow, true);
+  assert.equal(available.privateWindow, true);
+  assert.equal(JSON.stringify(available.windows), JSON.stringify([{ id: 2, title: 'Work' }]));
+  assert.equal(available.groups.length, 1);
+  assert.equal(available.containers.length, 1);
+  await open({ mode: 'backgroundTab', url }, source);
+  assert.equal(calls.pop()[1].active, false);
+  await open({ mode: 'window', windowId: 2, url }, source);
+  assert.equal(calls.pop()[1].windowId, 2);
+  await assert.rejects(open({ mode: 'window', windowId: 3, url }, source));
+  await open({ mode: 'privateWindow', url }, source);
+  assert.equal(calls.pop()[1].incognito, true);
+  await open({ mode: 'newWindow', url }, { ...source, incognito: true });
+  assert.equal(calls.pop()[1].incognito, true);
+  await open({ mode: 'container', url, containerId: 'firefox-container-1' }, source);
+  assert.equal(calls.pop()[1].cookieStoreId, 'firefox-container-1');
+  await open({ mode: 'group', url, windowId: 2, groupId: 15 }, source);
+  assert.equal(calls.pop()[1].url, url);
+  assert.equal(calls.pop()[1].groupId, 15);
+  assert.equal(calls.pop()[1].url, undefined);
+  await open({ mode: 'newGroup', url }, source);
+  assert.equal(calls.pop()[1].url, url);
+  assert.equal(calls.pop()[1].createProperties.windowId, source.windowId);
+  calls.pop();
+  context.OpenlyExtension.api.tabs.group = async () => { throw Error('removed'); };
+  await assert.rejects(open({ mode: 'newGroup', url }, source), /removed/);
+  assert.equal(calls.pop()[0], 'remove');
+  delete context.OpenlyExtension.api.tabs.group;
+  delete context.OpenlyExtension.api.extension;
+  delete context.OpenlyExtension.api.contextualIdentities;
+  const limited = await list(source);
+  assert.equal(limited.newGroup, false);
+  assert.equal(limited.privateWindow, false);
+  assert.equal(limited.containers.length, 0);
+  console.log('PASS: browser target capabilities, window privacy, groups and Firefox containers');
+}
+testBrowserTargets().catch(error => { console.error(error); process.exitCode = 1; });

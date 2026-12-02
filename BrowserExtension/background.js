@@ -1,7 +1,7 @@
 'use strict';
 
 if (typeof importScripts === 'function' && !globalThis.OpenlyExtension) {
-  importScripts('site-rules.js', 'extension-api.js');
+  importScripts('site-rules.js', 'extension-api.js', 'browser-targets.js');
 }
 
 const { api, settings } = OpenlyExtension;
@@ -14,6 +14,7 @@ function applySettings(message) {
     if (action === 'preferences') {
       if (['allow', 'block'].includes(message.mode)) current.mode = message.mode;
       if (['page', 'native', 'off'].includes(message.chooser)) current.chooser = message.chooser;
+      if (typeof message.dismissOnOutsideClick === 'boolean') current.dismissOnOutsideClick = message.dismissOnOutsideClick;
       for (const key of Object.keys(current.triggers)) {
         if (typeof message.triggers?.[key] === 'boolean') current.triggers[key] = message.triggers[key];
       }
@@ -49,11 +50,11 @@ api.runtime.onMessage.addListener((message, sender, respond) => {
   let operation;
   if (message.kind === 'settings') {
     operation = applySettings(message);
-  } else if (message.kind === 'continue' && sender.tab && /^https?:\/\//i.test(message.url ?? '')) {
-    const target = { url: message.url, windowId: sender.tab.windowId };
-    if (message.noOpener === false) target.openerTabId = sender.tab.id;
-    operation = api.tabs.create(target)
-      .then(() => ({ ok: true }));
+  } else if (sender.tab && message.kind === 'browserTargets') {
+    operation = OpenlyBrowserTargets.list(sender.tab);
+  } else if (sender.tab && ['continue', 'browserOpen'].includes(message.kind)) {
+    const request = message.kind === 'continue' ? { ...message, mode: 'foregroundTab' } : message;
+    operation = OpenlyBrowserTargets.open(request, sender.tab).catch(error => ({ error: error.message }));
   } else if (message.kind === 'status' || (sender.tab && ['route', 'decision'].includes(message.kind))) {
     operation = api.runtime.sendNativeMessage('com.openly.bridge', {
       action: { status: 'routeStatus', decision: 'routeDecision', route: 'route' }[message.kind],

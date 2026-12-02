@@ -1,7 +1,7 @@
 'use strict';
 
 (async () => {
-  const { settings, update } = OpenlyExtension;
+  const { api, settings, update } = OpenlyExtension;
   const get = id => document.getElementById(id);
   const triggers = Object.keys(OpenlySites.defaults.triggers);
   if (!OpenlyExtension.api.runtime.getManifest().content_scripts.some(script => script.world === 'MAIN')) {
@@ -10,6 +10,7 @@
   async function render() {
     const value = await settings();
     for (const key of ['chooser', 'mode']) get(key).value = value[key];
+    get('dismissOnOutsideClick').checked = value.dismissOnOutsideClick;
     for (const key of triggers) get(key).checked = value.triggers[key];
     for (const list of ['allow', 'block']) {
       const section = get(list);
@@ -54,10 +55,35 @@
       action: 'preferences',
       chooser: get('chooser').value,
       mode: get('mode').value,
+      dismissOnOutsideClick: get('dismissOnOutsideClick').checked,
       triggers: Object.fromEntries(triggers.map(key => [key, get(key).checked]))
     });
     get('feedback').textContent = result?.ok ? '' : '保存失败，请重试。';
   }
-  for (const key of ['chooser', 'mode', ...triggers]) get(key).onchange = save;
+  for (const key of ['chooser', 'mode', 'dismissOnOutsideClick', ...triggers]) get(key).onchange = save;
   await render();
+
+  if (api.runtime.getManifest().browser_specific_settings?.gecko) {
+    const info = await api.runtime.getBrowserInfo?.();
+    const features = [
+      ['enable-containers', ['contextualIdentities', 'cookies']],
+      ...(parseInt(info?.version, 10) >= 139 ? [['enable-groups', ['tabGroups']]] : [])
+    ];
+    for (const [id, permissions] of features) {
+      const button = get(id);
+      const request = { permissions };
+      button.hidden = await api.permissions.contains(request);
+      if (!button.hidden) get('firefox-targets').hidden = false;
+      button.onclick = async () => {
+        try {
+          const granted = await api.permissions.request(request);
+          button.hidden = granted;
+          if (!features.some(([key]) => !get(key).hidden)) get('firefox-targets').hidden = true;
+          get('feedback').textContent = granted ? '权限已启用，下次打开链接时可选择。' : '未授予权限。';
+        } catch {
+          get('feedback').textContent = '无法启用该权限。';
+        }
+      };
+    }
+  }
 })();

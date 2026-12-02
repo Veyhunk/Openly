@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Openly Browser Routing",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Choose where to open links and route them through Openly.",
   "permissions": [
     "tabs",
@@ -41,6 +41,7 @@
         "site-rules.js",
         "extension-api.js",
         "list-dialog.js",
+        "chooser.js",
         "content.js"
       ],
       "run_at": "document_start",

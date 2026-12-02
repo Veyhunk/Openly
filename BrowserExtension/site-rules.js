@@ -4,6 +4,7 @@ globalThis.OpenlySites = (() => {
   const defaults = {
     mode: 'allow',
     chooser: 'page',
+    dismissOnOutsideClick: true,
     triggers: { links: true, newTabs: true, sameSite: false, other: false, scripts: false },
     allow: [],
     block: []

@@ -7,12 +7,87 @@
   let nativeStatus;
   let refreshGeneration = 0;
   let userClick;
+  let rootListeners;
+  let observedRoots = new WeakSet();
+  const capturedClicks = new WeakSet();
+  const observer = new MutationObserver(records => {
+    const added = new Set();
+    for (const record of records) {
+      for (const node of record.addedNodes) {
+        if (node instanceof Element && node.isConnected) added.add(node);
+      }
+    }
+    for (const node of added) {
+      if (!added.has(node.parentElement)) discoverRoots(node);
+    }
+  });
 
-  window.addEventListener('click', event => {
-    if (!event.isTrusted || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  function discoverRoots(node) {
+    const scan = element => {
+      const root = element.shadowRoot;
+      if (!root || observedRoots.has(root)) return;
+      observedRoots.add(root);
+      const { signal } = rootListeners;
+      root.addEventListener('click', captureClick, { capture: true, signal });
+      root.addEventListener('click', event => {
+        if (!event.composed) interceptLink(event);
+      }, { signal });
+      observer.observe(root, { childList: true, subtree: true });
+      discoverRoots(root);
+    };
+    if (node instanceof Element) scan(node);
+    for (const element of node.querySelectorAll('*')) scan(element);
+  }
+
+  function updateLinkObservers() {
+    if (canIntercept() === Boolean(rootListeners)) return;
+    if (canIntercept()) {
+      rootListeners = new AbortController();
+      observer.observe(document, { childList: true, subtree: true });
+      discoverRoots(document);
+    } else {
+      observer.disconnect();
+      rootListeners.abort();
+      rootListeners = undefined;
+      observedRoots = new WeakSet();
+    }
+  }
+
+  function ordinaryClick(event) {
+    return event.isTrusted && event.button === 0 && !event.metaKey &&
+      !event.ctrlKey && !event.altKey && !event.shiftKey;
+  }
+
+  function clickedLink(event) {
+    return event.composedPath().find(node => node instanceof Element &&
+      (node.localName === 'a' || node.localName === 'area') &&
+      (node.hasAttribute('href') || node.hasAttribute('xlink:href')));
+  }
+
+  function captureClick(event) {
+    if (!ordinaryClick(event) || capturedClicks.has(event)) return;
+    capturedClicks.add(event);
     userClick = event;
     setTimeout(() => { if (userClick === event) userClick = undefined; }, 0);
-  }, true);
+    if (!canIntercept() || !clickedLink(event)) return;
+
+    // Listen after existing handlers on the live path, even for newly inserted links.
+    // If a page only stops bubbling, the default link navigation can still be handled.
+    const scope = new AbortController();
+    const fallback = click => {
+      if (click === event && click.cancelBubble) {
+        interceptLink(click);
+        scope.abort();
+      }
+    };
+    for (const node of event.composedPath()) {
+      if (node === window) break;
+      node.addEventListener('click', fallback, { signal: scope.signal });
+    }
+    setTimeout(() => scope.abort(), 0);
+  }
+
+  window.addEventListener('click', captureClick, true);
 
   api.runtime.onMessage.addListener((message, sender, respond) => {
     if ((sender.id && sender.id !== api.runtime.id) || message.kind !== 'siteAccess') return false;
@@ -25,76 +100,24 @@
     const next = await settings();
     if (generation !== refreshGeneration) return;
     preferences = next;
-    nativeStatus = undefined;
+    updateLinkObservers();
     if (preferences.chooser !== 'off' && OpenlySites.enabled(preferences, location.hostname)) {
       const response = await api.runtime.sendMessage({ kind: 'status' }).catch(() => null);
-      if (generation === refreshGeneration) nativeStatus = response?.enabled;
+      if (generation !== refreshGeneration) return;
+      nativeStatus = response?.enabled;
     }
+    updateLinkObservers();
   }
 
   function showChooser(request) {
-    overlay?.remove();
-    const host = document.createElement('div');
-    const root = host.attachShadow({ mode: 'closed' });
-    const style = document.createElement('style');
-    style.textContent = `
-      :host { all: initial; position: fixed; inset: 0; z-index: 2147483647; pointer-events: none;
-              color-scheme: light dark; font: 14px system-ui; color: CanvasText; }
-      section, dialog { pointer-events: auto; background: Canvas; color: CanvasText;
-        border: 1px solid GrayText; border-radius: 10px; padding: 12px; box-sizing: border-box; }
-      section { position: absolute; width: min(280px, 90vw); box-shadow: 0 6px 28px #0004; }
-      button, textarea { font: inherit; box-sizing: border-box; margin: 3px 0; }
-      section button, label, small { display: block; }
-      button { padding: 4px 8px; }
-      small { opacity: .8; }
-      dialog { width: min(420px, 90vw); }
-      dialog textarea { width: 100%; min-height: 65px; }
-      dialog h2 { font-size: 17px; margin-top: 0; }
-      .actions { display: flex; justify-content: flex-end; gap: 6px; }
-    `;
-    const panel = document.createElement('section');
-    panel.setAttribute('role', 'dialog');
-    panel.setAttribute('aria-label', '选择打开方式');
-    const badge = document.createElement('small');
-    badge.textContent = '[当前]';
-    const button = (label, run) => {
-      const target = document.createElement('button');
-      target.textContent = label;
-      target.onclick = run;
-      panel.append(target);
-      return target;
-    };
-    const close = () => { host.remove(); if (overlay === host) overlay = undefined; };
-    panel.append(badge);
-    const original = button(request.disposition === 'newTab' ? '在新标签页打开' :
-      request.disposition === 'frame' ? '在当前框架打开' : '在当前标签页打开',
-      () => { close(); request.open(); });
-    if (request.disposition === 'newTab') {
-      button('在当前标签页打开', () => { close(); location.assign(request.url.href); });
-    } else {
-      button('在新标签页打开', () => {
-        close();
-        api.runtime.sendMessage({ kind: 'continue', url: request.url.href, noOpener: true });
-      });
-    }
-    button('更多打开方式…', async () => {
-      close();
-      await forward(request, true);
+    overlay?.close();
+    overlay = OpenlyChooser.show(request, {
+      onClose: () => { overlay = undefined; },
+      shouldDismiss: () => preferences.dismissOnOutsideClick,
+      openTarget: target => api.runtime.sendMessage({ kind: 'browserOpen', ...target, url: request.url.href }),
+      loadTargets: () => api.runtime.sendMessage({ kind: 'browserTargets' }),
+      forward: () => forward(request, true)
     });
-    button('忽略此网站', () => OpenlyListDialog(root, {
-      host: location.hostname, list: 'block', ignore: true,
-      onSaved: () => { close(); request.open(); }
-    }));
-    button('取消', close);
-    root.addEventListener('keydown', event => {
-      if (event.key === 'Escape' && !root.querySelector('dialog[open]')) close();
-    });
-    root.append(style, panel);
-    document.documentElement.append(host);
-    overlay = host;
-    panel.style.left = Math.max(4, Math.min(request.x, innerWidth - panel.offsetWidth - 4)) + 'px';
-    panel.style.top = Math.max(4, Math.min(request.y, innerHeight - panel.offsetHeight - 4)) + 'px';
-    original.focus();
   }
 
   async function forward(request, explicit = false) {
@@ -117,8 +140,8 @@
   }
 
   function canIntercept() {
-    return preferences && preferences.chooser !== 'off' && nativeStatus !== false &&
-      OpenlySites.enabled(preferences, location.hostname);
+    return Boolean(preferences && preferences.chooser !== 'off' && nativeStatus !== false &&
+      OpenlySites.enabled(preferences, location.hostname));
   }
 
   function handle(request) {
@@ -143,12 +166,10 @@
     });
   });
 
-  window.addEventListener('click', event => {
-    if (!event.isTrusted || event.defaultPrevented || event.button !== 0 || event.metaKey ||
-        event.ctrlKey || event.altKey || event.shiftKey || !canIntercept()) return;
-    const link = event.composedPath().find(node => node instanceof Element &&
-      (node.localName === 'a' || node.localName === 'area') && (node.hasAttribute('href') || node.hasAttribute('xlink:href')));
-    if (!link || link.hasAttribute('download') || link.hasAttribute('onclick')) return;
+  function interceptLink(event) {
+    if (!ordinaryClick(event) || event.defaultPrevented || !canIntercept()) return;
+    const link = clickedLink(event);
+    if (!link || link.hasAttribute('download')) return;
     if (!(link instanceof HTMLAnchorElement) && !preferences.triggers.other) return;
     let url;
     try { url = new URL(link.getAttribute('href') ?? link.getAttribute('xlink:href'), document.baseURI); } catch { return; }
@@ -162,8 +183,9 @@
     if (newTab ? !triggers.newTabs : !triggers.links || (!crossSite && !triggers.sameSite)) return;
 
     event.preventDefault();
+    const anchor = event.detail === 0 ? link.getBoundingClientRect() : null;
     const request = {
-      url, x: event.clientX, y: event.clientY,
+      url, x: anchor?.left ?? event.clientX, y: anchor?.bottom ?? event.clientY,
       disposition: newTab ? 'newTab' : window === window.top ? 'sameTab' : 'frame',
       open: () => {
         if (!newTab) location.assign(url.href);
@@ -172,7 +194,8 @@
       }
     };
     handle(request);
-  });
+  }
+  window.addEventListener('click', interceptLink);
 
   api.storage.onChanged.addListener((changes, area) => {
     if (area === 'local' && changes.routing) refresh();
