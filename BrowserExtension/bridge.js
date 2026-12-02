@@ -14,6 +14,7 @@
       const windows = await chrome.windows.getAll({ populate: true, windowTypes: ['normal'] });
       const groups = await chrome.tabGroups.query({});
       result = {
+        extensionVersion: chrome.runtime.getManifest().version,
         windows: windows.filter(w => w.tabs.some(t => t.id !== own.id)).map(w => {
           const tabs = w.tabs.filter(t => t.id !== own.id);
           const title = (tabs.find(t => t.active) || tabs.find(t => t.title?.trim()))?.title?.trim() || '';

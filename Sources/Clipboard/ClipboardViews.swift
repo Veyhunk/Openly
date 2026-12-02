@@ -11,6 +11,19 @@ struct ClipboardPortalPreferences: View {
             Form {
                 Section("复制后提示") {
                     Toggle("启用剪贴板传送门", isOn: $controller.configuration.portal)
+                    Picker("剪贴板内容变化时", selection: $controller.configuration.portalUpdate) {
+                        Text("合并传送门").tag(PortalUpdateMode.merge)
+                        Text("重置传送门").tag(PortalUpdateMode.reset)
+                    }
+                    if controller.configuration.portalUpdate == .merge {
+                        Picker("合并时", selection: $controller.configuration.deduplicatePortalMerge) {
+                            Text("去重").tag(true)
+                            Text("不去重").tag(false)
+                        }
+                        Text("传送门仍打开时，复制并识别到新内容会合并到当前列表，并重新开始关闭倒计时。传送门关闭后，下次识别会打开新的列表。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                     Toggle("网址", isOn: $controller.configuration.website)
                     Toggle("文件", isOn: $controller.configuration.file)
                     Toggle("文件夹", isOn: $controller.configuration.folder)

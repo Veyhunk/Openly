@@ -83,6 +83,33 @@ import Foundation
         model.cancelAll()
     }
 
+    func testBrowserExtensionVersionComparison() throws {
+        XCTAssertTrue(BrowserExtensionVersion("1.9.0")! < BrowserExtensionVersion("1.10.0")!)
+        XCTAssertEqual(BrowserExtensionVersion("1.1"), BrowserExtensionVersion("1.1.0"))
+        XCTAssertNil(BrowserExtensionVersion("1..0"))
+        XCTAssertNil(BrowserExtensionVersion("1.65536"))
+        let oldSnapshot = try JSONDecoder().decode(BrowserSnapshot.self, from: Data(#"{"windows":[],"groups":[]}"#.utf8))
+        XCTAssertNil(oldSnapshot.extensionVersion)
+    }
+
+    func testClipboardPortalMergeWithOptionalDeduplication() {
+        let first = "https://example.org/first"
+        let second = "https://example.org/second"
+        let existing = PortalDestination.groups(in: first)
+        let incoming = PortalDestination.groups(in: "\(first) \(second) \(first)", deduplicate: false)
+        XCTAssertEqual(incoming.first?.map(\.displayText), [first, second, first])
+        let unique = PortalDestination.merged(existing, with: incoming, deduplicate: true)
+        XCTAssertEqual(unique.first?.map(\.displayText), [first, second])
+        let all = PortalDestination.merged(existing, with: incoming, deduplicate: false)
+        XCTAssertEqual(all.first?.map(\.displayText), [first, first, second, first])
+        let counted = PortalDestination.countedAddresses(all.first ?? [])
+        XCTAssertEqual(counted.map { $0.destination.displayText }, [first, second])
+        XCTAssertEqual(counted.map { $0.count }, [3, 1])
+        let commands = CommandRecognizer.commands(in: "```sh\npwd\n```\n```sh\npwd\n```",
+                                                  allowlist: ["pwd"], deduplicate: false)
+        XCTAssertEqual(commands, ["pwd", "pwd"])
+    }
+
     func testClipboardRecognitionRetainsFileAndCommand() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -464,6 +491,8 @@ func XCTAssertThrowsError<T>(_ expression: @autoclosure () throws -> T) { do { _
         let tests = RoutingTests()
         tests.testOpeningPermissionAssessment()
         try await tests.testTrialOpeningPreservesRequestsAndCounts()
+        try tests.testBrowserExtensionVersionComparison()
+        tests.testClipboardPortalMergeWithOptionalDeduplication()
         try tests.testClipboardRecognitionRetainsFileAndCommand()
         tests.testClipboardCommandsRespectCodeFencePreference()
         tests.testCommonInformationMaskKeepsPasswordFieldFormatting()
@@ -492,6 +521,6 @@ func XCTAssertThrowsError<T>(_ expression: @autoclosure () throws -> T) { do { _
         tests.testBrowserCardsEnumerateProfilesWindowsAndGroups()
         tests.testBrowserWindowSourcesPreferExtensionThenAutomationThenAX()
         tests.testExtensionWindowIdentityMatchesOnlyWithinBrowserProcess()
-        print("PASS: 30 routing, permission, trial, recovery, import, isolation, queue and clipboard checks")
+        print("PASS: 32 routing, permission, trial, recovery, import, isolation, queue and clipboard checks")
     }
 }

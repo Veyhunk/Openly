@@ -13,7 +13,8 @@ enum CommandRecognizer {
         entry.range(of: #"^[A-Za-z0-9_][A-Za-z0-9_.+-]*$"#, options: .regularExpression) != nil
     }
 
-    static func commands(in text: String, allowlist: [String], shellFencesOnly: Bool = false) -> [String] {
+    static func commands(in text: String, allowlist: [String], shellFencesOnly: Bool = false,
+                         deduplicate: Bool = true) -> [String] {
         guard text.utf8.count <= 65_536 else { return [] }
         let allowed = Set(allowlist.filter(isValidEntry))
         var results: [String] = []
@@ -25,7 +26,7 @@ enum CommandRecognizer {
 
         func flush() {
             let command = block.joined(separator: "\n")
-            if !command.isEmpty, seen.insert(command).inserted { results.append(command) }
+            if !command.isEmpty, !deduplicate || seen.insert(command).inserted { results.append(command) }
             block.removeAll()
         }
 

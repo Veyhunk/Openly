@@ -33,7 +33,6 @@ enum ClipboardPortalAction: String {
 
 struct ClipboardPortalView: View {
     @ObservedObject var controller: ClipboardController
-    let listHeightLimit: CGFloat
 
     static let chromeHeight: CGFloat = 67
     static let feedbackHeight: CGFloat = 28
@@ -123,14 +122,14 @@ struct ClipboardPortalView: View {
             if kind == .command {
                 ScrollView {
                     VStack(spacing: 0) {
-                        ForEach(group, id: \.identity) { destination in
+                        ForEach(Array(group.enumerated()), id: \.offset) { _, destination in
                             row(destination)
                         }
                     }
                     .padding(.leading, 14)
                     .padding(.trailing, 12)
-                    .onGeometryChange(for: CGFloat.self) { geometry in
-                        min(listHeightLimit, ceil(geometry.size.height))
+                    .onGeometryChange(for: CGFloat.self) { [limit = controller.listHeightLimit] geometry in
+                        min(limit, ceil(geometry.size.height))
                     } action: { height in
                         controller.updateCommandListHeight(height)
                     }
@@ -149,15 +148,15 @@ struct ClipboardPortalView: View {
 
     private func rows(_ group: [PortalDestination]) -> some View {
         LazyVStack(spacing: 0) {
-            ForEach(group, id: \.identity) { destination in
-                row(destination)
+            ForEach(PortalDestination.countedAddresses(group), id: \.destination.identity) { entry in
+                row(entry.destination, count: entry.count)
             }
         }
         .padding(.leading, 14)
         .padding(.trailing, 12)
     }
 
-    @ViewBuilder private func row(_ destination: PortalDestination) -> some View {
+    @ViewBuilder private func row(_ destination: PortalDestination, count: Int = 1) -> some View {
         if destination.kind == .command {
             VStack(alignment: .leading, spacing: 3) {
                 HStack {
@@ -185,8 +184,15 @@ struct ClipboardPortalView: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .help(destination.displayText)
+                if count > 1 {
+                    Text("×\(count)")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .fixedSize()
+                        .accessibilityLabel("保留 \(count) 次")
+                }
                 Spacer(minLength: 0)
-                actionButtons(actions(for: destination.kind), items: [destination])
+                actionButtons(actions(for: destination.kind), items: Array(repeating: destination, count: count))
             }
             .frame(height: 32)
         }
@@ -205,7 +211,7 @@ struct ClipboardPortalView: View {
                                count: Int? = nil) -> some View {
         HStack(spacing: 4) {
             ForEach(actions, id: \.self) { action in
-                let title = count.map { "\(action.title) ×\($0)" } ?? action.title
+                let title = items.count > 1 ? "\(action.title) ×\(items.count)" : action.title
                 if let count {
                     Button { controller.perform(action, on: items) } label: {
                         HStack(spacing: 3) {

@@ -41,6 +41,7 @@ struct RouteView: View {
     @NativeState private var width: CGFloat = 560
     @NativeState private var moving: MovingItem?
     @NativeState private var itemDetail: ItemDetail?
+    @NativeState private var pendingRemoval: [OpenRequest]?
     @NativeState private var countDraft = ""
     @NativeState private var drag: RouteDrag?
     @NativeState private var dragLocation: CGPoint?
@@ -97,13 +98,23 @@ struct RouteView: View {
             model.reloadPreferences()
         }
         .onExitCommand {
-            if drag != nil { drag = nil; dragLocation = nil }
+            if pendingRemoval != nil { pendingRemoval = nil }
+            else if drag != nil { drag = nil; dragLocation = nil }
             else if showSearch { showSearch = false; model.search = ""; focusInitial() }
             else { model.onCancel?() }
         }
         .sheet(item: $itemDetail) { itemDetailSheet($0).focusEffectDisabled() }
         .sheet(item: $moving) { moveSheet($0.id).focusEffectDisabled() }
         .sheet(isPresented: $model.showCommandEditor) { commandEditor.focusEffectDisabled() }
+        .alert("移除待打开项目？", isPresented: Binding(
+            get: { pendingRemoval != nil },
+            set: { if !$0 { pendingRemoval = nil } }
+        ), presenting: pendingRemoval) { requests in
+            Button("取消", role: .cancel) {}
+            Button("移除", role: .destructive) { removeWithKeyboard(requests) }
+        } message: { requests in
+            Text("将从打开列表中移除 \(requests.count) 个项目。")
+        }
     }
 
     private var panelContent: some View {
@@ -134,7 +145,7 @@ struct RouteView: View {
             if !model.isSingle { footer.focusEffectDisabled() }
         }
         .padding(.horizontal, 16)
-        .padding(.top, 30)
+        .padding(.top, 6)
         .padding(.bottom, 13)
         .frame(maxWidth: .infinity, alignment: .top)
     }
@@ -213,6 +224,7 @@ struct RouteView: View {
     private func groupTab(_ group: PendingOpenGroup) -> some View {
         Button {
             model.activate(group.id)
+            focus = .group(group.id)
         } label: {
             HStack(spacing: 5) {
                 Text(group.title)
@@ -228,7 +240,9 @@ struct RouteView: View {
         .opacity(isCompatible(group) ? 1 : 0.35)
         .disabled(!isCompatible(group))
         .focusable().focused($focus, equals: .group(group.id))
-        .onKeyPress(keys: [.delete, .deleteForward]) { _ in model.remove(group.items); return .handled }
+        .onKeyPress(keys: [.delete, .deleteForward], phases: .down) { press in
+            requestKeyboardRemoval(group.items, press: press)
+        }
         .simultaneousGesture(dragGesture(.group(group.id)))
     }
 
@@ -261,14 +275,19 @@ struct RouteView: View {
                     .padding(.horizontal, 3).contentShape(Rectangle())
                     .gesture(dragGesture(.item(item))).help("拖动项目")
             }
-            Button { model.select(item) } label: {
+            Button {
+                model.select(item)
+                focus = .item(item)
+            } label: {
                 Text(item.url.isFileURL ? item.url.lastPathComponent : item.url.absoluteString)
                     .lineLimit(1).truncationMode(.middle)
                     .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }
             .buttonStyle(.plain).help(model.originalLocation(for: item))
             .focusable().focused($focus, equals: .item(item))
-            .onKeyPress(keys: [.delete, .deleteForward]) { _ in model.remove([item]); return .handled }
+            .onKeyPress(keys: [.delete, .deleteForward], phases: .down) { press in
+                requestKeyboardRemoval([item], press: press)
+            }
             countBadge(for: item)
             itemActions(item).opacity(actionsVisible ? 1 : 0).allowsHitTesting(actionsVisible)
             if let group { destinationIcon(group, size: 18) }
@@ -281,6 +300,23 @@ struct RouteView: View {
             if hovering { hoveredItem = item }
             else if hoveredItem == item { hoveredItem = nil }
         }
+    }
+
+    private func requestKeyboardRemoval(_ requests: [OpenRequest], press: KeyPress) -> KeyPress.Result {
+        let modifiers = press.modifiers.intersection([.shift, .control, .option, .command])
+        guard modifiers.isEmpty || modifiers == .command else { return .ignored }
+        guard !model.busy, pendingRemoval == nil else { return .handled }
+        if model.settings.confirmsKeyboardRemoval {
+            pendingRemoval = requests
+        } else {
+            removeWithKeyboard(requests)
+        }
+        return .handled
+    }
+
+    private func removeWithKeyboard(_ requests: [OpenRequest]) {
+        model.remove(requests)
+        focus = model.selectedItem.map(RouteFocus.item)
     }
 
     @ViewBuilder private func countBadge(for item: OpenRequest) -> some View {

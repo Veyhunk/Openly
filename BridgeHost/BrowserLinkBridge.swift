@@ -2,7 +2,20 @@ import Foundation
 
 func routeReply(_ message: [String: Any], root: URL, enabled: Bool,
                 launch: (String) throws -> Bool) -> [String: Any] {
-    if message["action"] as? String == "routeStatus" { return ["ok": true, "enabled": enabled] }
+    if message["action"] as? String == "routeStatus" {
+        let agent = message["browser"] as? String ?? ""
+        let browser = agent.contains("Firefox/") ? "Firefox" : agent == "Safari" ? "Safari" : nil
+        if let browser, let version = message["extensionVersion"] as? String, version.utf8.count <= 23,
+           version.range(of: #"^[0-9]{1,5}(\.[0-9]{1,5}){0,3}$"#, options: .regularExpression) != nil {
+            let file = root.appendingPathComponent("extension-version-\(browser).txt")
+            if (try? String(contentsOf: file, encoding: .utf8)) != version {
+                try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true,
+                                                         attributes: [.posixPermissions: 0o700])
+                try? Data(version.utf8).write(to: file, options: .atomic)
+            }
+        }
+        return ["ok": true, "enabled": enabled]
+    }
     if message["action"] as? String == "routeDecision" {
         guard let token = message["token"] as? String, UUID(uuidString: token) != nil else {
             return ["error": "Invalid request"]

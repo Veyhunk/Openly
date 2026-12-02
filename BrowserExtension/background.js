@@ -54,13 +54,14 @@ api.runtime.onMessage.addListener((message, sender, respond) => {
     if (message.noOpener === false) target.openerTabId = sender.tab.id;
     operation = api.tabs.create(target)
       .then(() => ({ ok: true }));
-  } else if (sender.tab && ['route', 'status', 'decision'].includes(message.kind)) {
+  } else if (message.kind === 'status' || (sender.tab && ['route', 'decision'].includes(message.kind))) {
     operation = api.runtime.sendNativeMessage('com.openly.bridge', {
       action: { status: 'routeStatus', decision: 'routeDecision', route: 'route' }[message.kind],
       token: message.token,
       url: message.url,
       disposition: message.disposition,
       browser: navigator.userAgent,
+      extensionVersion: api.runtime.getManifest().version,
       explicit: message.explicit === true
     });
   } else {

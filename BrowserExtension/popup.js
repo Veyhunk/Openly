@@ -2,6 +2,7 @@
 
 (async () => {
   const { api, settings, update } = OpenlyExtension;
+  api.runtime.sendMessage({ kind: 'status' }).catch(() => {});
   const [tab] = await api.tabs.query({ active: true, currentWindow: true });
   const host = OpenlySites.normalize(tab?.url ?? '');
   const status = document.getElementById('status');

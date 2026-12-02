@@ -82,6 +82,7 @@ struct OpeningPreferencesView: View {
                 Toggle("启用打开接管", isOn: $takeover)
                 Toggle("只有一种打开方式时直接打开", isOn: $single)
                 Toggle("默认使用高级模式", isOn: $advanced)
+                Toggle("用快捷键移除待打开项目时确认", isOn: $prefs.confirmsKeyboardRemoval)
                 Picker("默认视图", selection: $prefs.layout) {
                     ForEach(OpeningLayout.allCases) { Text($0.rawValue).tag($0) }
                 }

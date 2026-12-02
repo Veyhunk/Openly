@@ -46,6 +46,28 @@ struct BrowserSnapshot: Codable, Sendable {
     var windows: [BrowserWindow]
     var groups: [BrowserGroup]
     var browserProcessID: Int32?
+    var extensionVersion: String?
+}
+
+struct BrowserExtensionVersion: Comparable {
+    let components: [Int]
+
+    init?(_ version: String?) {
+        guard let version, version.utf8.count <= 23 else { return nil }
+        let fields = version.split(separator: ".", omittingEmptySubsequences: false)
+        guard (1...4).contains(fields.count) else { return nil }
+        let numbers = fields.compactMap { field -> Int? in
+            guard !field.isEmpty, field.utf8.allSatisfy({ (48...57).contains($0) }),
+                  let number = Int(field), number <= 65_535 else { return nil }
+            return number
+        }
+        guard numbers.count == fields.count else { return nil }
+        components = numbers + Array(repeating: 0, count: 4 - numbers.count)
+    }
+
+    static func < (lhs: Self, rhs: Self) -> Bool {
+        lhs.components.lexicographicallyPrecedes(rhs.components)
+    }
 }
 
 enum BrowserProfileAccessState: Equatable, Sendable {
@@ -147,6 +169,32 @@ struct BrowserBridgeOpenError: LocalizedError {
         guard let folder = Bundle.main.resourceURL?.appendingPathComponent("BrowserExtension", isDirectory: true),
               FileManager.default.fileExists(atPath: folder.appendingPathComponent("manifest.json").path) else { return nil }
         return folder
+    }
+
+    static func packagedExtensionVersion(at folder: URL?) -> String? {
+        guard let folder,
+              let data = try? Data(contentsOf: folder.appendingPathComponent("manifest.json")),
+              let manifest = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let version = manifest["version"] as? String,
+              BrowserExtensionVersion(version) != nil else { return nil }
+        return version
+    }
+
+    static func reportedExtensionVersion(_ browser: String) -> String? {
+        let parent: URL
+        if browser == "Firefox" {
+            parent = StateFiles.root
+        } else if browser == "Safari",
+                  let group = Bundle.main.object(forInfoDictionaryKey: "OpenlySafariAppGroup") as? String,
+                  let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) {
+            parent = container
+        } else {
+            return nil
+        }
+        let file = parent.appendingPathComponent("bridge/extension-version-\(browser).txt")
+        guard let version = try? String(contentsOf: file, encoding: .utf8),
+              BrowserExtensionVersion(version) != nil else { return nil }
+        return version
     }
 
     static let firefoxExtensionID = "openly-routing@openly.app"

@@ -5,7 +5,7 @@ const code = fs.readFileSync('BrowserExtension/bridge.js', 'utf8');
 async function run(request, overrides = {}, token = '12345678-1234-1234-1234-123456789abc') {
   const sent = [], created = [], closed = [];
   const chrome = {
-    runtime: { sendNativeMessage: async (_, m) => { sent.push(m); return m.action === 'claim' ? request : {ok: true}; } },
+    runtime: { getManifest: () => ({ version: '1.1.0' }), sendNativeMessage: async (_, m) => { sent.push(m); return m.action === 'claim' ? request : {ok: true}; } },
     tabs: { getCurrent: async () => ({id: 99}), create: async x => {created.push(x); return {id: created.length};}, remove: async id => closed.push(id), group: async () => {} },
     windows: { getAll: async () => [{id: 1, incognito: false, tabs: [{id: 2, title:'Work',active:false},{id:99,title:'Openly',active:true}]},{id:3,incognito:false,tabs:[{id:99}]}], get: async id => ({id}), update: async () => {} },
     tabGroups: {query: async () => [{id:4,windowId:1,title:'Group',color:'blue'}],get: async () => ({windowId:1})}
@@ -16,6 +16,7 @@ async function run(request, overrides = {}, token = '12345678-1234-1234-1234-123
 }
 (async () => {
   const list = await run({action:'list'});
+  assert.equal(list.result.extensionVersion, '1.1.0');
   assert.equal(list.result.windows.length,1); assert.equal(list.result.windows[0].title,'Work'); assert.equal(list.result.windows[0].count,1); assert.equal(list.closed[0],99);
   const open = await run({action:'open',windowId:1,groupId:4,urls:['https://example.com']});
   assert.equal(open.result.ok,true); assert.equal(open.created[0].windowId,1);

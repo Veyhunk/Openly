@@ -16,6 +16,11 @@ with tempfile.TemporaryDirectory(prefix='openly-bridge-test-') as directory:
         length = struct.unpack('<I', result.stdout[:4])[0]
         return json.loads(result.stdout[4:4 + length])
     assert send({'action': 'routeStatus'}).get('ok') is True
+    assert send({'action': 'routeStatus', 'browser': 'Firefox/140.0', 'extensionVersion': '1.1.0'}).get('ok') is True
+    report = folder / 'extension-version-Firefox.txt'
+    assert report.read_text() == '1.1.0'
+    send({'action': 'routeStatus', 'browser': 'Firefox/140.0', 'extensionVersion': '../1.2.0'})
+    assert report.read_text() == '1.1.0'
     assert 'error' in send({'action': 'route', 'url': 'file:///tmp/example', 'disposition': 'newTab', 'explicit': True})
     decision = str(uuid.uuid4())
     (folder / (decision + '.open-original')).write_bytes(b'')

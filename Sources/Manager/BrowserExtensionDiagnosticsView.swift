@@ -5,6 +5,13 @@ struct BrowserExtensionDiagnosticsView: View {
     @Bindable var store: AppStore
     @NativeState private var browser = ExtensionBrowser.chrome
     @NativeState private var firefoxConnected = BrowserBridge.firefoxHostConfigured
+    @NativeState private var firefoxVersion: String?
+    @NativeState private var safariVersion: String?
+
+    private func refreshReportedVersions() {
+        firefoxVersion = BrowserBridge.reportedExtensionVersion("Firefox")
+        safariVersion = BrowserBridge.reportedExtensionVersion("Safari")
+    }
 
     var body: some View {
         GroupBox("浏览器扩展与对接") {
@@ -30,6 +37,10 @@ struct BrowserExtensionDiagnosticsView: View {
                         }
                     }
                 }
+                ExtensionVersionStatus(installed: firefoxVersion,
+                                       bundled: BrowserBridge.packagedExtensionVersion(at: BrowserBridge.firefoxExtensionFolder),
+                                       updateHint: "请在 about:debugging 重新加载扩展，然后刷新网页。",
+                                       isLastReport: true)
                 Text("可在 Firefox 的 about:debugging 临时加载扩展的 manifest.json。")
                     .font(.caption).foregroundStyle(.secondary)
                 if let folder = BrowserBridge.safariExtensionFolder {
@@ -37,12 +48,50 @@ struct BrowserExtensionDiagnosticsView: View {
                     LabeledContent("Safari") {
                         Button("显示扩展文件夹") { NSWorkspace.shared.activateFileViewerSelecting([folder]) }
                     }
+                    ExtensionVersionStatus(installed: safariVersion,
+                                           bundled: BrowserBridge.packagedExtensionVersion(at: folder),
+                                           updateHint: "随 Openly 安装的扩展请重新打开 Safari，再检查扩展版本。临时加载的版本请使用新版文件夹重新加载。",
+                                           isLastReport: true)
                     Text(Bundle.main.object(forInfoDictionaryKey: "OpenlySafariAppGroup") != nil
                          ? "在 Safari 的扩展设置中启用 Openly。"
                          : "可在支持临时加载的 Safari 版本中测试页面内询问。原生转发需要签名的 Safari 扩展。")
                         .font(.caption).foregroundStyle(.secondary)
                 }
+                Button("读取 Firefox 和 Safari 扩展版本", systemImage: "arrow.clockwise", action: refreshReportedVersions)
+                Text("在浏览器中打开 Openly 扩展菜单一次，再读取版本。")
+                    .font(.caption).foregroundStyle(.secondary)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .onAppear(perform: refreshReportedVersions)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            refreshReportedVersions()
+        }
+    }
+}
+
+private struct ExtensionVersionStatus: View {
+    let installed: String?
+    let bundled: String?
+    let updateHint: String
+    var isLastReport = false
+
+    var body: some View {
+        if let bundled {
+            VStack(alignment: .leading, spacing: 4) {
+                if let installed, let loaded = BrowserExtensionVersion(installed),
+                   let latest = BrowserExtensionVersion(bundled) {
+                    Text("\(isLastReport ? "最近报告" : "已加载") \(installed) · 随包 \(bundled)")
+                        .foregroundStyle(.secondary)
+                    if loaded < latest {
+                        Label(updateHint, systemImage: "arrow.clockwise.circle")
+                            .foregroundStyle(.orange)
+                    }
+                } else {
+                    Text("版本待检测 · 随包 \(bundled)").foregroundStyle(.secondary)
+                }
+            }
+            .font(.caption)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
@@ -63,6 +112,7 @@ private struct BrowserProfileDiagnostics: View {
     @NativeState private var installingProfileName: String?
     @NativeState private var preparingInstall = false
     @NativeState private var manualNavigation = false
+    @NativeState private var preparingUpdate = false
 
     private var normalizedID: String { extensionID.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -101,7 +151,9 @@ private struct BrowserProfileDiagnostics: View {
                             .font(.callout).foregroundStyle(.secondary)
                         Button("复制扩展页地址") { BrowserBridge.copyToClipboard(browser.extensionsPage.absoluteString) }
                     }
-                    Text("在 \(installingProfileName) 的扩展管理页开启「开发者模式」，选择「加载已解压的扩展程序」。按 ⇧⌘G 粘贴路径，加载完成后连接扩展并刷新这个账号。")
+                    Text(preparingUpdate
+                         ? "在 \(installingProfileName) 的扩展管理页，点击 Openly 扩展卡片上的「重新加载」，再刷新相关网页。若之前加载的是另行复制的文件夹，请先更新该文件夹。"
+                         : "在 \(installingProfileName) 的扩展管理页开启「开发者模式」，选择「加载已解压的扩展程序」。按 ⇧⌘G 粘贴路径，加载完成后连接扩展并刷新这个账号。")
                         .font(.callout).foregroundStyle(.secondary)
                     if let folder = BrowserBridge.extensionFolder {
                         HStack {
@@ -155,7 +207,7 @@ private struct BrowserProfileDiagnostics: View {
                 }
                 Spacer()
                 Button("安装扩展…") { Task { await install(for: profile) } }.disabled(preparingInstall)
-                Button("刷新状态与窗口", systemImage: "arrow.clockwise") {
+                Button("检查版本与窗口", systemImage: "arrow.clockwise") {
                     guard let id = connectedID else { return }
                     check(profile, app: app, extensionID: id)
                 }.disabled(connectedID == nil || isLoading(profile.id))
@@ -167,6 +219,17 @@ private struct BrowserProfileDiagnostics: View {
                 case .connected(let snapshot):
                     Label("已连接 · \(snapshot.windows.count) 个窗口", systemImage: "checkmark.circle")
                         .foregroundStyle(.green)
+                    let bundled = BrowserBridge.packagedExtensionVersion(at: BrowserBridge.extensionFolder)
+                    ExtensionVersionStatus(installed: snapshot.extensionVersion, bundled: bundled,
+                                           updateHint: "随包有新版。请重新加载扩展，再刷新相关网页。")
+                    if let loaded = BrowserExtensionVersion(snapshot.extensionVersion),
+                       let latest = BrowserExtensionVersion(bundled), loaded < latest {
+                        Button("打开扩展管理页…") { Task { await install(for: profile, updating: true) } }
+                            .disabled(preparingInstall)
+                    } else if snapshot.extensionVersion == nil {
+                        Text("当前扩展未报告版本。可在扩展管理页查看版本号。")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                     ForEach(snapshot.windows) { window in
                         HStack(alignment: .top, spacing: 6) {
                             Image(systemName: window.incognito ? "eye.slash" : "macwindow")
@@ -204,13 +267,14 @@ private struct BrowserProfileDiagnostics: View {
         profiles = result
     }
 
-    private func install(for profile: BrowserProfile?) async {
+    private func install(for profile: BrowserProfile?, updating: Bool = false) async {
         preparingInstall = true
         defer { preparingInstall = false }
         do {
             let opened = try await BrowserBridge.prepareExtensionInstallation(browser: browser, profile: profile?.id)
             installingProfileName = profile?.name ?? browser.name
             manualNavigation = !opened
+            preparingUpdate = updating
         } catch { store.error = error.localizedDescription }
     }
 

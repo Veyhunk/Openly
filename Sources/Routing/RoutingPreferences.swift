@@ -25,6 +25,12 @@ struct RoutingPreferences: Codable, Equatable {
     var tools: [ScriptTool] = []
     private var defaultAppPriority: Bool?
     private var mergeRepeatedRequests: Bool?
+    private var confirmKeyboardRemoval: Bool?
+
+    var confirmsKeyboardRemoval: Bool {
+        get { confirmKeyboardRemoval ?? true }
+        set { confirmKeyboardRemoval = newValue }
+    }
 
     var mergeIdenticalRequests: Bool {
         get { mergeRepeatedRequests ?? true }

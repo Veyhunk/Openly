@@ -94,7 +94,7 @@ extension PortalDestination {
     )
 
     static func groups(in text: String, allowlist: [String] = CommandRecognizer.defaultAllowlist,
-                       shellFencesOnly: Bool = false) -> [[PortalDestination]] {
+                       shellFencesOnly: Bool = false, deduplicate: Bool = true) -> [[PortalDestination]] {
         if let destination = PortalDestination(text: text), destination.kind != .website {
             return [[destination]]
         }
@@ -132,7 +132,8 @@ extension PortalDestination {
                 destination = existingPath(in: candidate)
             }
 
-            guard let destination, let url = destination.url, seen.insert(url).inserted else { continue }
+            guard let destination, let url = destination.url,
+                  !deduplicate || seen.insert(url).inserted else { continue }
             if let groupIndex = groupIndices[destination.kind] {
                 groups[groupIndex].append(destination)
             } else {
@@ -140,11 +141,39 @@ extension PortalDestination {
                 groups.append([destination])
             }
         }
-        let commands = CommandRecognizer.commands(in: text, allowlist: allowlist, shellFencesOnly: shellFencesOnly)
+        let commands = CommandRecognizer.commands(in: text, allowlist: allowlist,
+                                                  shellFencesOnly: shellFencesOnly, deduplicate: deduplicate)
         if !commands.isEmpty {
             groups.append(commands.map { .command($0) })
         }
         return groups
+    }
+
+    static func merged(_ existing: [[PortalDestination]], with incoming: [[PortalDestination]],
+                       deduplicate: Bool) -> [[PortalDestination]] {
+        var result: [[PortalDestination]] = []
+        var groupIndices: [Kind: Int] = [:]
+        var seen = Set<String>()
+        for destination in (existing + incoming).joined() {
+            guard !deduplicate || seen.insert(destination.identity).inserted else { continue }
+            if let index = groupIndices[destination.kind] {
+                result[index].append(destination)
+            } else {
+                groupIndices[destination.kind] = result.count
+                result.append([destination])
+            }
+        }
+        return result
+    }
+
+    static func countedAddresses(_ group: [PortalDestination]) -> [(destination: PortalDestination, count: Int)] {
+        let occurrences = Dictionary(grouping: group, by: \.identity)
+        var seen = Set<String>()
+        return group.compactMap { destination in
+            let id = destination.identity
+            guard seen.insert(id).inserted, let count = occurrences[id]?.count else { return nil }
+            return (destination, count)
+        }
     }
 
     private static func existingPath(in text: String) -> PortalDestination? {
