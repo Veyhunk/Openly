@@ -53,7 +53,17 @@ struct ClipboardPortalPreferences: View {
 
             Form {
                 Section("命令识别") {
-                    TextField("命令白名单（空格或换行分隔）", text: $controller.configuration.commandAllowlist, axis: .vertical)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("命令白名单")
+                        TextField("命令白名单", text: $controller.configuration.commandAllowlist, axis: .vertical)
+                            .labelsHidden()
+                            .textFieldStyle(.roundedBorder)
+                            .multilineTextAlignment(.leading)
+                            .font(.body.monospaced())
+                        Text("用空格或换行分隔命令。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                     TextField("工作目录（留空使用主目录）", text: $controller.configuration.commandDirectory)
                     Toggle("提供「终端打开并执行」", isOn: $controller.configuration.commandExecution)
                 }
