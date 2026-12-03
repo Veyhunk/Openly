@@ -1,31 +1,31 @@
-# Openly 项目 AI 工作规则
+# Repository Guidelines
 
-## 启动与进程清理
+## 项目结构
 
-- 每次安装、启动、UI 验证或重新编译后启动前，先完全退出所有 Openly 相关进程和窗口。
-- 清理范围包括 `/Applications/Openly.app`、项目 `.build/Openly.app`及其浏览器桥接进程。
-- 清理后必须确认进程列表为空，再启动唯一一个目标构建；不得让旧进程继续持有旧版本代码或旧路由窗口。
-- 安装脚本必须在启动前完成清理，并在无法清零时失败退出。
+- `Sources/Core` 负责文件关联和恢复，`Sources/Manager` 负责原生管理界面，`Sources/Routing` 负责打开队列、窗口选择和浏览器转发，`Sources/Clipboard` 负责剪贴板规则。
+- `BrowserExtension/` 存放扩展代码，`BridgeHost/` 和 `SafariExtension/` 提供原生桥接。应用资源在 `Sources/Resources/` 和 `Assets/`，测试在 `Tests/OpenlyTests/` 和 `scripts/`。
 
-## 权限与自动验收
+## 构建与验证
 
-- 辅助功能和完全磁盘访问权限由用户在系统设置中手动授权，AI 不能代替用户修改 TCC。浏览器 Apple Events 由用户在系统自动化权限中授权。
-- 进行窗口聚焦、文件或链接接管、Chrome/Edge Profile、浏览器已有窗口或标签组验收前，先提示用户确认：Openly 的辅助功能权限，以及 Chromium Profile 所需的完全磁盘访问权限。
-- 用户未完成手动授权时，只执行构建、静态检查和不依赖 TCC 的自动化测试，并明确说明窗口/浏览器验收未完成。
-- 每次安装完成都输出人工权限检查提示，不能把 Terminal 或其他进程的权限状态当成 Openly 的权限状态。
-- 窗口或浏览器列表异常时，先在干净重启后收集 `log show --last 5m --style compact --predicate 'subsystem == "com.openly.app" && (category == "windows" || category == "browser")'`，再根据 AX 错误码、PID、返回数量和标题判断；不能只凭界面卡片猜测数据来源。
+使用 macOS 14+、Swift 6 和 macOS Command Line Tools。
 
-## 窗口和浏览器数据边界
+- `swift build` 编译 SwiftPM 目标。用 `python3 scripts/package-app.py debug` 构建完整的 `.build/Openly.app`，发布构建使用 `release`。
+- `bash scripts/test.sh` 编译 Swift 断言测试并运行 Python 桥接测试。新增 Swift 用例沿用 `test...` 方法命名并接入测试入口。先完成 debug 打包，再用 `bash scripts/test.sh --integration` 验证文件关联接管与恢复。
+- 修改浏览器扩展后运行 `node scripts/test-browser-extension.cjs`。提交前运行 `git diff --check`。
+- 用 `bash scripts/install-app.sh` 安装并启动。安装、启动和 UI 验收前，确认已退出所有 Openly 实例和桥接进程，再启动唯一的目标构建。安装脚本清理失败时应退出，安装完成后应提示人工检查权限。
 
-- 通用应用窗口使用 macOS Accessibility API 的真实 AX 窗口对象；没有权限或没有窗口时显示授权或刷新提示。
-- 不生成“窗口 1/2/123”、未命名窗口或其他无法对应真实窗口的占位卡片，不使用 Quartz 窗口列表作为选择器兜底。
-- Chrome 和 Edge 的身份分组与标签组使用浏览器扩展。Chrome、Edge 和 Safari 可通过经用户授权的 Apple Events 枚举原生窗口，并按浏览器返回的窗口 ID 直接创建标签页；这一来源按窗口平铺。扩展及 Apple Events 都没有可用窗口时，允许用辅助功能获取真实窗口，先确认焦点再由浏览器按默认方式打开。
-- 窗口选项必须对应真实的 AX 对象、Apple Events 窗口 ID 或扩展窗口 ID。窗口失效后保留请求并提示刷新。
+## 代码风格与实现约定
 
-## 键盘焦点
+- Swift 使用四空格缩进，类型用 `UpperCamelCase`，方法和属性用 `lowerCamelCase`。扩展 JavaScript 使用两空格缩进，文件名沿用 `site-rules.js` 等命名方式。新增 Swift 文件时检查 `Package.swift` 和 `scripts/test.sh` 的显式源文件列表。
+- SwiftUI 选择器使用 `FocusState`、`focusScope` 和 `focusSection` 管理焦点，将方向键、Tab 和回车绑定到实际控件，使用 `onMoveCommand` 和控件上的 `onKeyPress`。
+- 窗口选项必须对应真实 AX 对象、Apple Events 窗口 ID 或扩展窗口 ID。Chrome 和 Edge 的身份与标签组依赖扩展。获授权的 Apple Events 可按窗口 ID 在 Chrome、Edge 和 Safari 中打开标签页。两种浏览器来源均无可用窗口时，可用 AX 对象确认焦点，再按浏览器默认方式打开。窗口失效时保留请求并提示刷新。无权限或无窗口时显示授权或刷新提示，禁止使用占位窗口或 Quartz 窗口列表兜底。
 
-- SwiftUI 路由选择器使用 `FocusState`、`focusScope`、`focusSection`、`onMoveCommand` 和绑定到实际控件的 `onKeyPress`。
-- 方向键、Tab 和回车必须作用于真实可聚焦的 TextField 或 Button；不要使用无法确认焦点归属的全局事件拦截器代替 SwiftUI 焦点树。
-- 改动后至少运行 `swift build`、`bash scripts/test.sh` 和 `git diff --check`；TCC 相关验收需在用户完成手动授权后进行。
-- 窗口排查日志使用 `com.openly.app` 的 `windows` 分类，浏览器桥接日志使用 `browser` 分类；日志只记录排查所需的应用、PID、数量、标题和错误码。
-- 新增 Swift 源文件后必须同步检查 `Package.swift` 和显式源文件测试入口（当前为 `scripts/test.sh`），避免主构建通过但自动测试漏编译新代码。
+## 实机验收
+
+由用户在系统设置中为 Openly 手动授予辅助功能、Chromium Profile 所需的完全磁盘访问权限，以及浏览器 Apple Events 所需的自动化权限。验收窗口聚焦、文件和链接接管、Profile 或已有窗口和标签组前，确认 Openly 自身的权限。权限未就绪时运行构建、静态检查和普通自动化测试，并记录未完成的实机验收。
+
+窗口列表异常时先干净重启，再用 `log show --last 5m --style compact --predicate 'subsystem == "com.openly.app" && (category == "windows" || category == "browser")'` 检查 PID、错误码、数量和标题。日志仅记录排查所需的数据。
+
+## 提交与 Pull Request
+
+提交标题简述改动，沿用历史中的 `fix:`、`docs:` 等前缀或简短的祈使句。PR 说明用户可见变化、已运行的测试和待完成的实机验收。有相关 issue 时附链接，界面变更附截图。
