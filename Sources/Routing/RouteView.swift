@@ -87,6 +87,7 @@ struct RouteView: View {
             finishKeyboardAppSelection()
         }
         .onChange(of: focus) {
+            if case let .item(item) = focus, model.selectedItem != item { model.select(item) }
             if let pendingKeyboardApp, let focus, focus != .app(pendingKeyboardApp.id) {
                 self.pendingKeyboardApp = nil
             }
@@ -231,6 +232,7 @@ struct RouteView: View {
                 destinationIcon(group, size: 17)
             }
             .padding(.horizontal, 7).padding(.vertical, 5)
+            .contentShape(Rectangle())
             .background(model.activeGroupID == group.id ? Color.accentColor.opacity(0.18) : Color.secondary.opacity(0.10),
                         in: RoundedRectangle(cornerRadius: 7))
         }
@@ -267,7 +269,8 @@ struct RouteView: View {
     }
 
     private func itemRow(_ item: OpenRequest, group: PendingOpenGroup?) -> some View {
-        let rowFocused = focus == .item(item) || focus == .itemAction(item, "locate") || focus == .itemAction(item, "move")
+        let rowFocused = focus == .item(item) || focus == .itemAction(item, "locate")
+            || focus == .itemAction(item, "move") || focus == .itemAction(item, "count")
         let actionsVisible = hoveredItem == item || rowFocused
         return HStack(spacing: 4) {
             if model.advancedMode && model.queue.grouped {
@@ -276,30 +279,44 @@ struct RouteView: View {
                     .gesture(dragGesture(.item(item))).help("拖动项目")
             }
             Button {
-                model.select(item)
-                focus = .item(item)
+                selectItemRow(item)
             } label: {
-                Text(item.url.isFileURL ? item.url.lastPathComponent : item.url.absoluteString)
-                    .lineLimit(1).truncationMode(.middle)
-                    .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                HStack(spacing: 4) {
+                    Text(item.url.isFileURL ? item.url.lastPathComponent : item.url.absoluteString)
+                        .lineLimit(1).truncationMode(.middle)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if let group { destinationIcon(group, size: 18) }
+                }
+                .frame(minHeight: 42)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain).help(model.originalLocation(for: item))
             .focusable().focused($focus, equals: .item(item))
             .onKeyPress(keys: [.delete, .deleteForward], phases: .down) { press in
                 requestKeyboardRemoval([item], press: press)
             }
-            countBadge(for: item)
+            countBadge(for: item, inList: true)
             itemActions(item).opacity(actionsVisible ? 1 : 0).allowsHitTesting(actionsVisible)
-            if let group { destinationIcon(group, size: 18) }
         }
         .padding(.horizontal, 5).frame(minHeight: 42)
-        .background(model.selectedItem == item ? Color.accentColor.opacity(0.15)
-                    : hoveredItem == item ? Color.secondary.opacity(0.09) : .clear, in: RoundedRectangle(cornerRadius: 7))
+        .background {
+            RoundedRectangle(cornerRadius: 7)
+                .fill(model.selectedItem == item ? Color.accentColor.opacity(0.15)
+                      : hoveredItem == item ? Color.secondary.opacity(0.09) : .clear)
+                .contentShape(Rectangle())
+                .onTapGesture { selectItemRow(item) }
+                .accessibilityHidden(true)
+        }
         .contextMenu { itemMenu(item) }
         .onHover { hovering in
             if hovering { hoveredItem = item }
             else if hoveredItem == item { hoveredItem = nil }
         }
+    }
+
+    private func selectItemRow(_ item: OpenRequest) {
+        model.select(item)
+        focus = .item(item)
     }
 
     private func requestKeyboardRemoval(_ requests: [OpenRequest], press: KeyPress) -> KeyPress.Result {
@@ -316,10 +333,14 @@ struct RouteView: View {
 
     private func removeWithKeyboard(_ requests: [OpenRequest]) {
         model.remove(requests)
-        focus = model.selectedItem.map(RouteFocus.item)
+        if model.isSingle {
+            focusInitial()
+        } else {
+            focus = model.selectedItem.map(RouteFocus.item)
+        }
     }
 
-    @ViewBuilder private func countBadge(for item: OpenRequest) -> some View {
+    @ViewBuilder private func countBadge(for item: OpenRequest, inList: Bool = false) -> some View {
         let count = model.openingCount(for: item)
         if count > 1 {
             Button("×\(count)") { editCount(for: item) }
@@ -330,6 +351,12 @@ struct RouteView: View {
                 .help("修改打开次数")
                 .accessibilityLabel("打开 \(count) 次，修改次数")
                 .disabled(model.busy)
+                .focusable(inList)
+                .focused($focus, equals: .itemAction(item, "count"))
+                .onKeyPress(keys: [.delete, .deleteForward], phases: .down) { press in
+                    guard inList else { return .ignored }
+                    return requestKeyboardRemoval([item], press: press)
+                }
         }
     }
 
@@ -391,11 +418,17 @@ struct RouteView: View {
     @ViewBuilder private func itemActions(_ item: OpenRequest) -> some View {
         if item.url.isFileURL {
             locateButton(item).focusable().focused($focus, equals: .itemAction(item, "locate"))
+                .onKeyPress(keys: [.delete, .deleteForward], phases: .down) { press in
+                    requestKeyboardRemoval([item], press: press)
+                }
         }
         if model.advancedMode && model.queue.grouped {
             Button("移动", systemImage: "arrow.left.arrow.right") { moving = MovingItem(id: item) }
                 .labelStyle(.iconOnly).buttonStyle(.borderless).help("移动到其他组")
                 .focusable().focused($focus, equals: .itemAction(item, "move"))
+                .onKeyPress(keys: [.delete, .deleteForward], phases: .down) { press in
+                    requestKeyboardRemoval([item], press: press)
+                }
         }
     }
 
