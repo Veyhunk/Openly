@@ -41,10 +41,17 @@ struct OpenlyMain {
         clipboard.choose = { [weak self] urls in self?.route(urls, explicitlyRequested: true) }
         clipboard.openDefault = { [weak self] url in
             guard let self else { throw OpenlyError("Openly 不可用") }
-            let state = try StateFiles.read()
-            guard let id = self.originalAppID(for: url, state: state),
-                  !RoutingRules.isOpenly(id), let app = AssociationService.appURL(id) else {
-                throw OpenlyError("找不到默认应用")
+            let app: URL
+            if url.isFileURL, url.hasDirectoryPath,
+               let finder = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.finder") {
+                app = finder
+            } else {
+                let state = try StateFiles.read()
+                guard let id = self.originalAppID(for: url, state: state),
+                      !RoutingRules.isOpenly(id), let defaultApp = AssociationService.appURL(id) else {
+                    throw OpenlyError("找不到默认应用")
+                }
+                app = defaultApp
             }
             let config = NSWorkspace.OpenConfiguration()
             config.activates = true

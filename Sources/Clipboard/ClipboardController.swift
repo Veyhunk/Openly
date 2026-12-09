@@ -38,6 +38,18 @@ struct ClipboardConfiguration: Codable, Equatable {
     private var shellFenceFilter: Bool?
     private var portalUpdateMode: PortalUpdateMode?
     private var portalMergeDeduplication: Bool?
+    private var portalRemovesDefaultOpenedItems: Bool?
+    private var portalRemovesOpenlyItems: Bool?
+
+    var removesDirectlyOpenedItems: Bool {
+        get { portalRemovesDefaultOpenedItems ?? true }
+        set { portalRemovesDefaultOpenedItems = newValue }
+    }
+
+    var removesOpenlyItems: Bool {
+        get { portalRemovesOpenlyItems ?? true }
+        set { portalRemovesOpenlyItems = newValue }
+    }
 
     var portalUpdate: PortalUpdateMode {
         get { portalUpdateMode ?? .merge }
@@ -94,6 +106,13 @@ final class ClipboardController: ObservableObject {
     @Published private(set) var canRestore = false
     @Published private(set) var groups: [[PortalDestination]] = []
     @Published private var commandListHeight: CGFloat?
+    @Published private(set) var openingDirectly = false
+    private var closedOpeningGroups: Set<PortalDestination.Kind> = []
+
+    var combinedDestinations: [PortalDestination] {
+        let addressGroups = groups.filter { $0.first?.url != nil }
+        return addressGroups.count > 1 ? addressGroups.flatMap { $0 } : []
+    }
     private var remaining = 0.0
     @Published private(set) var countdownPaused = false
     @Published private var tooltipVisible = false
@@ -368,7 +387,9 @@ final class ClipboardController: ObservableObject {
     }
 
     private func updateListHeightLimit() {
-        let heightBudget = (panelViewport?.height ?? 720) - 28 - ClipboardPortalView.chromeHeight - ClipboardPortalView.feedbackHeight
+        let footer = combinedDestinations.isEmpty ? 0 : ClipboardPortalView.combinedFooterHeight
+        let heightBudget = (panelViewport?.height ?? 720) - 28 - ClipboardPortalView.chromeHeight
+            - ClipboardPortalView.feedbackHeight - footer
         listHeightLimit = min(144, max(32, heightBudget / CGFloat(max(1, groups.count)) - ClipboardPortalView.groupChromeHeight))
     }
 
@@ -399,7 +420,9 @@ final class ClipboardController: ObservableObject {
         let rows = groups.reduce(CGFloat.zero) {
             $0 + ClipboardPortalView.groupChromeHeight + portalListHeight($1)
         }
-        let height = ClipboardPortalView.chromeHeight + rows + (feedback.isEmpty ? 0 : ClipboardPortalView.feedbackHeight)
+        let footer = combinedDestinations.isEmpty ? 0 : ClipboardPortalView.combinedFooterHeight
+        let height = ClipboardPortalView.chromeHeight + rows + footer
+            + (feedback.isEmpty ? 0 : ClipboardPortalView.feedbackHeight)
         let width = min(336, panelViewport.map { $0.width - 28 } ?? 336)
         let size = NSSize(width: width, height: height)
         guard let viewport = panelViewport else { panel.setContentSize(size); return }
@@ -441,7 +464,27 @@ final class ClipboardController: ObservableObject {
     func close(kind: PortalDestination.Kind) {
         hideTooltip()
         if kind == .command { commandListHeight = nil }
+        if openingDirectly { closedOpeningGroups.insert(kind) }
         groups.removeAll { $0.first?.kind == kind }
+        refreshAfterRemoval()
+    }
+
+    private func removeOpened(_ destinations: [PortalDestination]) {
+        var counts = Dictionary(destinations.map { ($0.identity, 1) }, uniquingKeysWith: +)
+        guard !counts.isEmpty else { return }
+        groups = groups.compactMap { group in
+            let remaining = group.filter { destination in
+                let id = destination.identity
+                guard let count = counts[id], count > 0 else { return true }
+                counts[id] = count - 1
+                return false
+            }
+            return remaining.isEmpty ? nil : remaining
+        }
+        refreshAfterRemoval()
+    }
+
+    private func refreshAfterRemoval() {
         if groups.isEmpty { dismiss() }
         else {
             updateListHeightLimit()
@@ -547,36 +590,63 @@ final class ClipboardController: ObservableObject {
         let urls = destinations.compactMap(\.url)
         switch action {
         case .choose:
-            choose?(urls)
+            guard !openingDirectly, !urls.isEmpty, let choose else { return }
+            choose(urls)
+            if configuration.removesOpenlyItems { removeOpened(destinations) }
         case .reveal:
             NSWorkspace.shared.activateFileViewerSelecting(urls)
-        case .open, .browser:
-            Task {
-                var failed = false
-                for url in urls {
-                    do { try await openDefault?(url) }
-                    catch { failed = true }
-                }
-                if failed { feedback = "默认应用不可用，请选择打开方式。" }
-            }
-        case .finder:
-            Task {
-                guard let finder = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.finder") else {
-                    feedback = "Finder 不可用。"
-                    return
-                }
-                do { _ = try await NSWorkspace.shared.open(urls, withApplicationAt: finder, configuration: .init()) }
-                catch { feedback = "无法在 Finder 中打开文件夹。" }
-            }
+        case .open, .browser, .finder:
+            guard let openDefault else { return }
+            openDirectly(destinations, failureMessage: "默认应用不可用，请选择打开方式。", using: openDefault)
         case .terminal:
-            for url in urls { terminal(directory: url.path) }
+            openDirectly(destinations, failureMessage: "无法在终端中打开文件夹。") { url in
+                guard (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else {
+                    throw OpenlyError("文件夹不可用。")
+                }
+                try await self.terminal(directory: url.path)
+            }
         case .prepare, .execute:
             guard case .command(let command)? = destinations.first else { return }
-            terminal(command: command, execute: action == .execute)
+            Task {
+                do { try await terminal(command: command, execute: action == .execute) }
+                catch { feedback = error.localizedDescription }
+            }
         }
     }
 
-    func terminal(command: String? = nil, directory: String? = nil, execute: Bool = false) {
+    private func openDirectly(
+        _ destinations: [PortalDestination],
+        failureMessage: String,
+        using open: @escaping (URL) async throws -> Void
+    ) {
+        guard !openingDirectly, let panel else { return }
+        openingDirectly = true
+        closedOpeningGroups.removeAll()
+        Task { [weak panel] in
+            defer {
+                openingDirectly = false
+                closedOpeningGroups.removeAll()
+            }
+            var opened: [PortalDestination] = []
+            var failed = false
+            for destination in destinations {
+                guard let url = destination.url else { continue }
+                do {
+                    try await open(url)
+                    opened.append(destination)
+                } catch {
+                    failed = true
+                }
+            }
+            guard let panel, self.panel === panel else { return }
+            if configuration.removesDirectlyOpenedItems {
+                removeOpened(opened.filter { !closedOpeningGroups.contains($0.kind) })
+            }
+            if failed, self.panel != nil { feedback = failureMessage }
+        }
+    }
+
+    private func terminal(command: String? = nil, directory: String? = nil, execute: Bool = false) async throws {
         let directory = directory ?? workingDirectory
         let path = (directory as NSString).expandingTildeInPath
         let escapedPath = path.replacingOccurrences(of: "'", with: "'\\''")
@@ -587,21 +657,18 @@ final class ClipboardController: ObservableObject {
             .replacingOccurrences(of: "\n", with: "\\n")
             .replacingOccurrences(of: "\r", with: "\\r")
         let source = "tell application \"Terminal\"\nactivate\ndo script \"\(literal)\"\nend tell"
-        Task.detached {
+        try await Task.detached {
             let process = Process()
             process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
             process.arguments = ["-e", source]
             process.standardOutput = FileHandle.nullDevice
             process.standardError = FileHandle.nullDevice
-            do {
-                try process.run()
-                process.waitUntilExit()
-                if process.terminationStatus != 0 {
-                    await MainActor.run { ClipboardController.shared.feedback = "无法打开终端，请检查自动化授权。" }
-                }
-            } catch {
-                await MainActor.run { ClipboardController.shared.feedback = "无法打开终端。" }
+            do { try process.run() }
+            catch { throw OpenlyError("无法打开终端。") }
+            process.waitUntilExit()
+            guard process.terminationStatus == 0 else {
+                throw OpenlyError("无法打开终端，请检查自动化授权。")
             }
-        }
+        }.value
     }
 }

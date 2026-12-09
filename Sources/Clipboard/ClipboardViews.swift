@@ -39,6 +39,10 @@ struct ClipboardPortalPreferences: View {
                             value: $controller.configuration.duration, in: 1...120)
                     TextField("排除应用的 Bundle ID（空格分隔）", text: $controller.configuration.excludedApplications)
                 }
+                Section("打开后移出传送门") {
+                    Toggle("默认或者指定打开方式直接打开后移出项目", isOn: $controller.configuration.removesDirectlyOpenedItems)
+                    Toggle("交给 Openly 接管后移出项目", isOn: $controller.configuration.removesOpenlyItems)
+                }
                 Section("识别测试") {
                     TextField("测试文本", text: $sample, axis: .vertical)
                     Button("识别") {

@@ -7,13 +7,13 @@ enum ClipboardPortalAction: String {
     var symbol: String {
         switch self {
         case .browser: "safari"
-        case .open: "arrow.up.forward.app"
+        case .open: "arrow.up.right"
         case .reveal: "magnifyingglass"
         case .finder: "folder"
         case .terminal: "terminal"
         case .prepare: "terminal"
         case .execute: "play"
-        case .choose: "ellipsis"
+        case .choose: "arrow.up.forward.app"
         }
     }
 
@@ -37,6 +37,7 @@ struct ClipboardPortalView: View {
     static let chromeHeight: CGFloat = 67
     static let feedbackHeight: CGFloat = 28
     static let groupChromeHeight: CGFloat = 41
+    static let combinedFooterHeight: CGFloat = 42
 
     var body: some View {
         VStack(spacing: 0) {
@@ -87,6 +88,17 @@ struct ClipboardPortalView: View {
                 if let group = controller.groups.first(where: { $0.first?.kind == kind }) {
                     section(kind, group)
                 }
+            }
+            let combined = controller.combinedDestinations
+            if !combined.isEmpty {
+                Divider()
+                HStack {
+                    Text("全部打开").font(.subheadline.weight(.semibold))
+                    Spacer()
+                    actionButtons([.open, .choose], items: combined, count: combined.count, combined: true)
+                }
+                .padding(.horizontal, 14)
+                .frame(height: Self.combinedFooterHeight - 1)
             }
             Spacer(minLength: 0)
         }
@@ -208,14 +220,20 @@ struct ClipboardPortalView: View {
     }
 
     private func actionButtons(_ actions: [ClipboardPortalAction], items: [PortalDestination],
-                               count: Int? = nil) -> some View {
+                               count: Int? = nil, combined: Bool = false) -> some View {
         HStack(spacing: 4) {
             ForEach(actions, id: \.self) { action in
-                let title = items.count > 1 ? "\(action.title) ×\(items.count)" : action.title
+                let actionTitle = combined && action == .open ? "用默认方式打开所有组" : action.title
+                let title = items.count > 1 ? "\(actionTitle) ×\(items.count)" : actionTitle
+                let disabled = controller.openingDirectly && [.open, .browser, .finder, .terminal, .choose].contains(action)
                 if let count {
                     Button { controller.perform(action, on: items) } label: {
                         HStack(spacing: 3) {
-                            Image(systemName: action.symbol)
+                            if combined && action == .open {
+                                Text("默认")
+                            } else {
+                                Image(systemName: action.symbol)
+                            }
                             Text("×\(count)").monospacedDigit()
                         }
                         .font(.system(size: 12, weight: .semibold))
@@ -223,6 +241,7 @@ struct ClipboardPortalView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(.blue)
+                    .disabled(disabled)
                     .overlay { trackHover(title) }
                     .accessibilityLabel(title)
                 } else {
@@ -232,6 +251,7 @@ struct ClipboardPortalView: View {
                             .frame(minWidth: 22, minHeight: 20)
                     }
                     .buttonStyle(.bordered)
+                    .disabled(disabled)
                     .overlay { trackHover(title) }
                     .accessibilityLabel(title)
                 }
