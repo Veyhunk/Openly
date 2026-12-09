@@ -21,6 +21,7 @@ struct OpenlyMain {
     private var chooserShowsSingle: Bool?
     var statusItem: NSStatusItem?
     private let statusMenu = NSMenu()
+    private var statusMouseMonitor: Any?
     var closeWindowExitOverride: Bool?
     var shuttingDown = false
     private var receivedOpen = false
@@ -143,7 +144,7 @@ struct OpenlyMain {
         window.setFrame(window.constrainFrameRect(window.frame, to: NSScreen.main), display: false)
         window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         window.minSize = single ? NSSize(width: 500, height: 280) : NSSize(width: 720, height: 480)
-        let hostingView = NSHostingView(rootView: RouteView(model: router))
+        let hostingView = RouteHostingView(rootView: RouteView(model: router, window: window))
         hostingView.sizingOptions = []
         window.contentView = hostingView
         window.delegate = self
@@ -233,15 +234,54 @@ struct OpenlyMain {
         if residentBackground {
             guard statusItem == nil else { return }
             let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-            item.button?.image = NSImage(systemSymbolName: "arrow.triangle.branch", accessibilityDescription: "Openly")
+            if let button = item.button {
+                button.image = NSImage(systemSymbolName: "arrow.triangle.branch", accessibilityDescription: "Openly")
+                button.target = self
+                button.action = #selector(showStatusMenu(_:))
+                button.sendAction(on: [.leftMouseDown, .rightMouseDown])
+                statusMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: .rightMouseDown) {
+                    [weak self, weak button] event in
+                    guard let self, let button, let window = button.window, event.window === window,
+                          button.bounds.contains(button.convert(event.locationInWindow, from: nil)) else { return event }
+                    self.showStatusMenu(button)
+                    return nil
+                }
+            }
             statusMenu.delegate = self
             populateStatusMenu(statusMenu)
-            item.menu = statusMenu
             statusItem = item
         } else {
-            if let statusItem { NSStatusBar.system.removeStatusItem(statusItem); self.statusItem = nil }
+            if let statusMouseMonitor { NSEvent.removeMonitor(statusMouseMonitor) }
+            statusMouseMonitor = nil
+            if let statusItem {
+                NSStatusBar.system.removeStatusItem(statusItem)
+                self.statusItem = nil
+            }
         }
     }
+
+    @objc private func showStatusMenu(_ button: NSStatusBarButton) {
+        guard let item = statusItem, button === item.button, item.menu == nil,
+              let window = button.window else { return }
+        let frame = button.convert(button.bounds, to: nil)
+        guard let click = NSEvent.mouseEvent(
+            with: .leftMouseDown,
+            location: NSPoint(x: frame.midX, y: frame.midY),
+            modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber,
+            context: nil,
+            eventNumber: 0,
+            clickCount: 1,
+            pressure: 1
+        ) else { return }
+
+        // Let the status item use its native menu appearance and positioning.
+        item.menu = statusMenu
+        defer { item.menu = nil }
+        button.mouseDown(with: click)
+    }
+
     func menuNeedsUpdate(_ menu: NSMenu) {
         if menu === statusMenu { populateStatusMenu(menu) }
     }

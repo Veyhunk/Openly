@@ -30,8 +30,13 @@ private struct ItemDetail: Identifiable {
     let action: Action
 }
 
+final class RouteHostingView: NSHostingView<RouteView> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
 struct RouteView: View {
     @Bindable var model: RouterModel
+    weak var window: NSWindow?
     @NativeFocus private var focus: RouteFocus?
     @Namespace private var focusScope
     @NativeState private var showSearch = false
@@ -47,6 +52,7 @@ struct RouteView: View {
     @NativeState private var dragLocation: CGPoint?
     @NativeState private var dropFrames: [DropSlot: CGRect] = [:]
     @NativeState private var hoveredItem: OpenRequest?
+    @NativeState private var removalKeyMonitor: Any?
     @NativeState private var panelSize = CGSize.zero
 
     var body: some View {
@@ -74,7 +80,17 @@ struct RouteView: View {
         .coordinateSpace(name: "OpenlyRoutes")
         .focusScope(focusScope)
         .onPreferenceChange(DropFrames.self) { dropFrames = $0 }
-        .onAppear { focusInitial(); PerformanceProbe.visible() }
+        .onAppear {
+            focusInitial()
+            PerformanceProbe.visible()
+            removalKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+                handleRemovalKey(event) ? nil : event
+            }
+        }
+        .onDisappear {
+            if let removalKeyMonitor { NSEvent.removeMonitor(removalKeyMonitor) }
+            removalKeyMonitor = nil
+        }
         .onChange(of: model.activeGroupID) {
             showTools = model.activeGroup.flatMap(model.destination(for:))?.toolID != nil
             profileID = nil
@@ -242,9 +258,6 @@ struct RouteView: View {
         .opacity(isCompatible(group) ? 1 : 0.35)
         .disabled(!isCompatible(group))
         .focusable().focused($focus, equals: .group(group.id))
-        .onKeyPress(keys: [.delete, .deleteForward], phases: .down) { press in
-            requestKeyboardRemoval(group.items, press: press)
-        }
         .simultaneousGesture(dragGesture(.group(group.id)))
     }
 
@@ -276,7 +289,9 @@ struct RouteView: View {
             if model.advancedMode && model.queue.grouped {
                 Image(systemName: "line.3.horizontal").foregroundStyle(.secondary)
                     .padding(.horizontal, 3).contentShape(Rectangle())
-                    .gesture(dragGesture(.item(item))).help("拖动项目")
+                    .gesture(dragGesture(.item(item)))
+                    .onTapGesture { selectItemRow(item) }
+                    .help("拖动项目")
             }
             Button {
                 selectItemRow(item)
@@ -287,14 +302,13 @@ struct RouteView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if let group { destinationIcon(group, size: 18) }
                 }
+                .padding(.horizontal, 5)
                 .frame(minHeight: 42)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain).help(model.originalLocation(for: item))
+            .buttonStyle(.plain)
+            .help(model.originalLocation(for: item))
             .focusable().focused($focus, equals: .item(item))
-            .onKeyPress(keys: [.delete, .deleteForward], phases: .down) { press in
-                requestKeyboardRemoval([item], press: press)
-            }
             countBadge(for: item, inList: true)
             itemActions(item).opacity(actionsVisible ? 1 : 0).allowsHitTesting(actionsVisible)
         }
@@ -319,16 +333,35 @@ struct RouteView: View {
         focus = .item(item)
     }
 
-    private func requestKeyboardRemoval(_ requests: [OpenRequest], press: KeyPress) -> KeyPress.Result {
-        let modifiers = press.modifiers.intersection([.shift, .control, .option, .command])
-        guard modifiers.isEmpty || modifiers == .command else { return .ignored }
-        guard !model.busy, pendingRemoval == nil else { return .handled }
+    private func handleRemovalKey(_ event: NSEvent) -> Bool {
+        // AppKit key codes for Backspace and Forward Delete (including Fn-Backspace).
+        guard event.keyCode == 51 || event.keyCode == 117,
+              let window, event.window === window, window.isKeyWindow,
+              window.attachedSheet == nil,
+              !(window.firstResponder is NSTextView),
+              !model.isSingle, itemDetail == nil, moving == nil, !model.showCommandEditor else { return false }
+        let modifiers = event.modifierFlags.intersection([.shift, .control, .option, .command])
+        guard modifiers.isEmpty || modifiers == .command else { return false }
+        let requests: [OpenRequest]
+        switch focus {
+        case .item(let item), .itemAction(let item, _):
+            requests = [item]
+        case .group(let id):
+            requests = model.groups.first { $0.id == id }?.items ?? []
+        case nil:
+            // Clicking a plain button can leave AppKit without a SwiftUI focus target.
+            requests = model.selectedItem.map { [$0] } ?? []
+        default:
+            return false
+        }
+        guard !requests.isEmpty else { return false }
+        guard !event.isARepeat, !model.busy, pendingRemoval == nil else { return true }
         if model.settings.confirmsKeyboardRemoval {
             pendingRemoval = requests
         } else {
             removeWithKeyboard(requests)
         }
-        return .handled
+        return true
     }
 
     private func removeWithKeyboard(_ requests: [OpenRequest]) {
@@ -353,10 +386,6 @@ struct RouteView: View {
                 .disabled(model.busy)
                 .focusable(inList)
                 .focused($focus, equals: .itemAction(item, "count"))
-                .onKeyPress(keys: [.delete, .deleteForward], phases: .down) { press in
-                    guard inList else { return .ignored }
-                    return requestKeyboardRemoval([item], press: press)
-                }
         }
     }
 
@@ -418,17 +447,11 @@ struct RouteView: View {
     @ViewBuilder private func itemActions(_ item: OpenRequest) -> some View {
         if item.url.isFileURL {
             locateButton(item).focusable().focused($focus, equals: .itemAction(item, "locate"))
-                .onKeyPress(keys: [.delete, .deleteForward], phases: .down) { press in
-                    requestKeyboardRemoval([item], press: press)
-                }
         }
         if model.advancedMode && model.queue.grouped {
             Button("移动", systemImage: "arrow.left.arrow.right") { moving = MovingItem(id: item) }
                 .labelStyle(.iconOnly).buttonStyle(.borderless).help("移动到其他组")
                 .focusable().focused($focus, equals: .itemAction(item, "move"))
-                .onKeyPress(keys: [.delete, .deleteForward], phases: .down) { press in
-                    requestKeyboardRemoval([item], press: press)
-                }
         }
     }
 
