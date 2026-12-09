@@ -5,7 +5,7 @@ struct ConfigurationBackup: Codable {
     var version = 1
     var dockIconVisible: Bool
     var residentBackground: Bool
-    var lightweightDelaySeconds: Double
+    var lightweightDelaySeconds = 0.0
     var closeWindowBehavior: String
     var takeoverEnabled: Bool
     var advancedRoutingMode: Bool
@@ -19,7 +19,6 @@ struct ConfigurationBackup: Codable {
     @MainActor init(state: LocalState, associations: BackupConfig) {
         dockIconVisible = OpenlyPreferences.dockIconVisible
         residentBackground = OpenlyPreferences.residentBackground
-        lightweightDelaySeconds = OpenlyPreferences.lightweightDelaySeconds
         closeWindowBehavior = OpenlyPreferences.closeWindowBehavior
         takeoverEnabled = OpenlyPreferences.takeoverEnabled
         advancedRoutingMode = OpenlyPreferences.advancedRoutingMode
@@ -43,7 +42,6 @@ struct ConfigurationBackup: Codable {
         store.state = state
         OpenlyPreferences.dockIconVisible = dockIconVisible
         OpenlyPreferences.residentBackground = residentBackground
-        OpenlyPreferences.lightweightDelaySeconds = lightweightDelaySeconds
         OpenlyPreferences.closeWindowBehavior = closeWindowBehavior
         OpenlyPreferences.takeoverEnabled = takeoverEnabled
         OpenlyPreferences.advancedRoutingMode = advancedRoutingMode

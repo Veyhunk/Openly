@@ -89,19 +89,22 @@ struct OpenQueue {
     }
 
     @discardableResult
-    mutating func append(_ urls: [URL], mergeRepeated: Bool = true) -> [OpenRequest] {
-        var existing: [URL: OpenRequest] = [:]
+    mutating func append(_ urls: [URL], mergeRepeated: Bool = true,
+                         excludingFromDeduplication requestIDs: Set<UUID> = []) -> [OpenRequest] {
+        var seen = Set<URL>()
         if mergeRepeated {
-            for item in groups.flatMap(\.items) where existing[item.url] == nil { existing[item.url] = item }
+            for item in groups.flatMap(\.items) where !requestIDs.contains(item.id) {
+                seen.insert(item.url)
+            }
         }
         var added: [OpenRequest] = []
         for original in urls {
             let url = original.isFileURL ? original.standardizedFileURL : original
             guard url.isFileURL || ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { continue }
-            let item = existing[url] ?? OpenRequest(url: url, original: original)
+            guard !mergeRepeated || seen.insert(url).inserted else { continue }
+            let item = OpenRequest(url: url, original: original)
             append(item)
             added.append(item)
-            if mergeRepeated { existing[url] = item }
         }
         return added
     }

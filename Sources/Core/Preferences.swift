@@ -18,7 +18,7 @@ enum OpenlyPreferences {
     private static let defaults: UserDefaults = {
         let shared = UserDefaults(suiteName: "com.openly.app") ?? UserDefaults.standard
         let standard = UserDefaults.standard
-        for key in ["Openly.dockIconVisible", "Openly.residentBackground", "Openly.autoOpenSingleOption", "Openly.lightweightDelaySeconds", "Openly.advancedRoutingMode", "Openly.takeoverEnabled", "Openly.closeWindowBehavior"] where shared.object(forKey: key) == nil {
+        for key in ["Openly.dockIconVisible", "Openly.residentBackground", "Openly.autoOpenSingleOption", "Openly.advancedRoutingMode", "Openly.takeoverEnabled", "Openly.closeWindowBehavior"] where shared.object(forKey: key) == nil {
             if let value = standard.object(forKey: key) { shared.set(value, forKey: key) }
         }
         return shared
@@ -35,10 +35,6 @@ enum OpenlyPreferences {
     static var autoOpenSingleOption: Bool {
         get { value("Openly.autoOpenSingleOption", default: true) }
         set { defaults.set(newValue, forKey: "Openly.autoOpenSingleOption"); notify() }
-    }
-    static var lightweightDelaySeconds: Double {
-        get { (defaults.object(forKey: "Openly.lightweightDelaySeconds") as? NSNumber)?.doubleValue ?? 0 }
-        set { defaults.set(max(0, newValue), forKey: "Openly.lightweightDelaySeconds"); notify() }
     }
     static var advancedRoutingMode: Bool {
         get { value("Openly.advancedRoutingMode", default: true) }

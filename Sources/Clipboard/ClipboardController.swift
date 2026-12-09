@@ -256,13 +256,18 @@ final class ClipboardController: ObservableObject {
         }
     }
 
-    func replacementPreview(_ input: String, includeCustomRules: Bool = true) -> RuleProcessor.Result {
+    func replacementPreview(
+        _ input: String,
+        includeCustomRules: Bool = true,
+        rules: [ClipboardRule]? = nil
+    ) -> RuleProcessor.Result {
+        let rules = rules ?? configuration.rules
         let protect = configuration.commonInformationProtection
         let prepared = protect ? CommonInformationMask.mask(input, settings: configuration.commonInformationRules) : input
-        guard includeCustomRules, configuration.rules.contains(where: { $0.enabled && !$0.keyword.isEmpty }) else {
+        guard includeCustomRules, rules.contains(where: { $0.enabled && !$0.keyword.isEmpty }) else {
             return .init(output: prepared, replacementCount: 0, error: nil)
         }
-        var result = RuleProcessor.transform(prepared, rules: configuration.rules)
+        var result = RuleProcessor.transform(prepared, rules: rules)
         if result.error != nil {
             result.output = prepared
         } else if protect && result.output != prepared {

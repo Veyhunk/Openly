@@ -6,10 +6,10 @@ import Foundation
     func testOpeningPermissionAssessment() {
         func evaluate(_ option: RouteOption, chromium: Bool = true, accessibility: Bool = true,
                       automation: Bool = true, profiles: BrowserProfileAccessState = .available,
-                      bridge: Bool = true, files: Bool = false) -> RouteOpenAssessment {
+                      bridge: Bool = true) -> RouteOpenAssessment {
             RouteOpenAssessment.evaluate(option: option, chromium: chromium, accessibility: accessibility,
                                          automationReady: automation, profileAccess: profiles, bridgeReady: bridge,
-                                         hasLocalFiles: files, nativeNewWindow: false)
+                                         nativeNewWindow: false)
         }
         XCTAssertFalse(evaluate(.standard, accessibility: false, automation: false, profiles: .denied, bridge: false).needsConfirmation)
         let profile = RouteOption(id: "profile", section: "", title: "", mode: "default")
@@ -28,7 +28,8 @@ import Foundation
         XCTAssertFalse(evaluate(native, accessibility: false).needsConfirmation)
         let extensionWindow = RouteOption(id: "extension", section: "", title: "", mode: "browserWindow", browserWindowID: 1)
         XCTAssertTrue(evaluate(extensionWindow, bridge: false).mayFail)
-        XCTAssertTrue(evaluate(extensionWindow, files: true).mayFail)
+        XCTAssertTrue(evaluate(extensionWindow, bridge: false).needsConfirmation)
+        XCTAssertFalse(evaluate(extensionWindow).mayFail)
         XCTAssertFalse(evaluate(extensionWindow, accessibility: false, automation: false).needsConfirmation)
     }
 
@@ -434,7 +435,7 @@ import Foundation
         XCTAssertThrowsError(try ScriptTool.invocation("{item}", urls: [file, link]))
     }
 
-    func testRepeatedRequestsRetainOneRowAndConsumeOnlyCompletedCounts() {
+    func testRepeatedRequestsDeduplicateAndPreserveManualCounts() {
         let original = URL(fileURLWithPath: "/tmp/demo/../repeat.pdf")
         let normalized = original.standardizedFileURL
         var queue = OpenQueue(grouped: true)
@@ -442,15 +443,25 @@ import Foundation
         let item = queue.groups[0].items[0]
         XCTAssertEqual(queue.groups[0].items.map(\.url), [normalized])
         XCTAssertEqual(item.original, original)
-        XCTAssertEqual(queue.count(for: item), 2)
+        XCTAssertEqual(queue.count(for: item), 1)
         queue.setCount(3, for: item)
         queue.changeGrouping(false)
-        queue.append([normalized])
+        XCTAssertTrue(queue.append([normalized]).isEmpty)
         queue.complete([item.id: 2])
-        XCTAssertEqual(queue.count(for: item), 2)
-        queue.complete([item.id: 2])
+        XCTAssertEqual(queue.count(for: item), 1)
+        queue.complete([item.id: 1])
         XCTAssertTrue(queue.groups.isEmpty)
         XCTAssertEqual(queue.count(for: item), 0)
+    }
+
+    func testDeduplicationKeepsBrowserTransactionsIndependent() {
+        let url = URL(string: "https://example.org/repeat")!
+        var queue = OpenQueue(grouped: false)
+        let browserRequest = queue.append([url], mergeRepeated: false)[0]
+        let directRequests = queue.append([url, url], excludingFromDeduplication: [browserRequest.id])
+        XCTAssertEqual(directRequests.count, 1)
+        XCTAssertTrue(directRequests.first?.id != browserRequest.id)
+        XCTAssertEqual(queue.count(for: browserRequest), 1)
     }
 
     func testDisablingMergeKeepsIdenticalRequestsIndependent() {
@@ -514,7 +525,8 @@ func XCTAssertThrowsError<T>(_ expression: @autoclosure () throws -> T) { do { _
         tests.testSelectedRoutesSurviveRegroupAndMerge()
         try tests.testScriptArgumentsArePassedAsSeparateTokens()
         tests.testQueueNeverChangesConfirmedRequest()
-        tests.testRepeatedRequestsRetainOneRowAndConsumeOnlyCompletedCounts()
+        tests.testRepeatedRequestsDeduplicateAndPreserveManualCounts()
+        tests.testDeduplicationKeepsBrowserTransactionsIndependent()
         tests.testDisablingMergeKeepsIdenticalRequestsIndependent()
         try tests.testCorruptStateIsPreserved()
         try tests.testAppGridDefaultsToSupportedApps()

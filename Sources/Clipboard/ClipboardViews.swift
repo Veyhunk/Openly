@@ -90,8 +90,8 @@ struct ClipboardPortalPreferences: View {
 
 struct ClipboardReplacementPreferences: View {
     @ObservedObject private var controller = ClipboardController.shared
-    @NativeState private var sample = ""
-    @NativeState private var result = ""
+    @NativeState private var clickTimes: [TimeInterval] = []
+    @NativeState private var isEditingRules = false
 
     var body: some View {
         Form {
@@ -101,7 +101,7 @@ struct ClipboardReplacementPreferences: View {
                 Stepper("撤回窗口 \(Int(controller.configuration.undoSeconds)) 秒",
                         value: $controller.configuration.undoSeconds, in: 0...300)
             }
-            Section("常见信息保护") {
+            Section {
                 Toggle("自动打码常见信息", isOn: $controller.configuration.commonInformationProtection)
                 ForEach(ProtectedInformation.allCases) { kind in
                     let rule = informationRule(kind)
@@ -129,34 +129,26 @@ struct ClipboardReplacementPreferences: View {
                 Text("手机号和身份证号按中国大陆格式匹配。密码匹配 pwd、password、passwd、密码、口令字段。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-            }
-            Section("替换规则") {
-                ForEach($controller.configuration.rules) { $rule in
-                    let id = rule.id
-                    ClipboardReplacementRuleEditor(
-                        rule: $rule,
-                        canMoveUp: controller.configuration.rules.first?.id != id,
-                        canMoveDown: controller.configuration.rules.last?.id != id,
-                        move: { move(id, offset: $0) },
-                        remove: { controller.configuration.rules.removeAll { $0.id == id } }
-                    )
-                }
-                Button("新增规则", systemImage: "plus") { controller.configuration.rules.append(.empty) }
-            }
-            Section("替换测试") {
-                TextField("输入", text: $sample, axis: .vertical)
-                Button("运行测试") {
-                    let preview = controller.replacementPreview(sample)
-                    if let error = preview.error {
-                        result = preview.output == sample ? error : error + "\n\n" + preview.output
-                    } else {
-                        result = preview.output
-                    }
-                }
-                Text(result).textSelection(.enabled)
+            } header: {
+                Text("常见信息保护")
+                    .onTapGesture(perform: registerRulesClick)
             }
         }
         .formStyle(.grouped)
+        .sheet(isPresented: $isEditingRules) {
+            ClipboardReplacementRulesSheet(draft: controller.configuration.rules)
+        }
+        .onDisappear { clickTimes.removeAll() }
+    }
+
+    private func registerRulesClick() {
+        let now = ProcessInfo.processInfo.systemUptime
+        clickTimes.removeAll { now - $0 > 15 }
+        clickTimes.append(now)
+        if clickTimes.count == 10 {
+            clickTimes.removeAll()
+            isEditingRules = true
+        }
     }
 
     private func informationRule(_ kind: ProtectedInformation) -> Binding<InformationMaskSettings.Rule> {
@@ -165,14 +157,69 @@ struct ClipboardReplacementPreferences: View {
             set: { controller.configuration.commonInformationRules[kind] = $0 }
         )
     }
-
-    private func move(_ id: UUID, offset: Int) {
-        guard let index = controller.configuration.rules.firstIndex(where: { $0.id == id }),
-              controller.configuration.rules.indices.contains(index + offset) else { return }
-        controller.configuration.rules.swapAt(index, index + offset)
-    }
 }
 
+private struct ClipboardReplacementRulesSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var controller = ClipboardController.shared
+    @NativeState var draft: [ClipboardRule]
+    @NativeState private var sample = ""
+    @NativeState private var result = ""
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Form {
+                Section("替换规则") {
+                    ForEach($draft) { $rule in
+                        let id = rule.id
+                        ClipboardReplacementRuleEditor(
+                            rule: $rule,
+                            canMoveUp: draft.first?.id != id,
+                            canMoveDown: draft.last?.id != id,
+                            move: { move(id, offset: $0) },
+                            remove: { draft.removeAll { $0.id == id } }
+                        )
+                    }
+                    Button("新增规则", systemImage: "plus") { draft.append(.empty) }
+                }
+                Section("替换测试") {
+                    TextField("输入", text: $sample, axis: .vertical)
+                    Button("运行测试") {
+                        let preview = controller.replacementPreview(sample, rules: draft)
+                        if let error = preview.error {
+                            result = preview.output == sample ? error : error + "\n\n" + preview.output
+                        } else {
+                            result = preview.output
+                        }
+                    }
+                    Text(result).textSelection(.enabled)
+                }
+            }
+            .formStyle(.grouped)
+
+            Divider()
+
+            HStack {
+                Spacer()
+                Button("取消", role: .cancel) { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button("保存") {
+                    controller.configuration.rules = draft
+                    dismiss()
+                }
+                .keyboardShortcut(.defaultAction)
+            }
+            .padding(16)
+        }
+        .frame(width: 560, height: 460)
+    }
+
+    private func move(_ id: UUID, offset: Int) {
+        guard let index = draft.firstIndex(where: { $0.id == id }),
+              draft.indices.contains(index + offset) else { return }
+        draft.swapAt(index, index + offset)
+    }
+}
 
 private struct ClipboardReplacementRuleEditor: View {
     @Binding var rule: ClipboardRule

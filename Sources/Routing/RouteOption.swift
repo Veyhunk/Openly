@@ -25,7 +25,7 @@ struct RouteOpenAssessment: Equatable {
 
     static func evaluate(option: RouteOption, chromium: Bool, accessibility: Bool,
                          automationReady: Bool, profileAccess: BrowserProfileAccessState,
-                         bridgeReady: Bool, hasLocalFiles: Bool, nativeNewWindow: Bool) -> Self {
+                         bridgeReady: Bool, nativeNewWindow: Bool) -> Self {
         var result = Self()
         if option.scriptWindow != nil {
             if !automationReady {
@@ -39,11 +39,6 @@ struct RouteOpenAssessment: Equatable {
             if !bridgeReady {
                 result.summaryParts.append("扩展未连接")
                 result.messages.append("浏览器扩展尚未连接或连接已失效，可能无法打开到所选窗口或标签组。请启用对应账号的 Openly 扩展并重新连接。")
-                result.mayFail = true
-            }
-            if hasLocalFiles {
-                result.summaryParts.append("文件网址访问权限待确认")
-                result.messages.append("此操作包含本地文件。扩展需要允许访问文件网址；当前无法确认该开关，未允许时可能打开失败。普通窗口可能通过已授权的自动化方式打开，标签组无法保证。")
                 result.mayFail = true
             }
             return result

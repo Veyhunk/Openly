@@ -7,20 +7,13 @@ struct GeneralPreferencesView: View {
 
     @NativeState private var dock = OpenlyPreferences.dockIconVisible
     @NativeState private var resident = OpenlyPreferences.residentBackground
-    @NativeState private var delay = OpenlyPreferences.lightweightDelaySeconds
     @NativeState private var close = OpenlyPreferences.closeWindowBehavior
 
     var body: some View {
         Form {
             Section("窗口与后台") {
-                Toggle("在 Dock 中显示 Openly", isOn: $dock)
+                Toggle("管理窗口打开时在 Dock 中显示 Openly", isOn: $dock)
                 Toggle("关闭窗口后继续在后台运行", isOn: $resident)
-                Picker("进入轻量模式", selection: $delay) {
-                    Text("立即").tag(0.0)
-                    Text("10 秒后").tag(10.0)
-                    Text("30 秒后").tag(30.0)
-                    Text("1 分钟后").tag(60.0)
-                }.disabled(!resident)
                 Picker("关闭管理窗口", selection: $close) {
                     Text("每次询问").tag("ask")
                     Text("保留后台").tag("keep")
@@ -50,12 +43,10 @@ struct GeneralPreferencesView: View {
         .formStyle(.grouped)
         .onChange(of: dock) { OpenlyPreferences.dockIconVisible = dock }
         .onChange(of: resident) { OpenlyPreferences.residentBackground = resident }
-        .onChange(of: delay) { OpenlyPreferences.lightweightDelaySeconds = delay }
         .onChange(of: close) { OpenlyPreferences.closeWindowBehavior = close }
         .onChange(of: store.configurationRevision) {
             dock = OpenlyPreferences.dockIconVisible
             resident = OpenlyPreferences.residentBackground
-            delay = OpenlyPreferences.lightweightDelaySeconds
             close = OpenlyPreferences.closeWindowBehavior
         }
     }
@@ -90,7 +81,7 @@ struct OpeningPreferencesView: View {
             }
             Section("分组") {
                 Toggle("打开项自动分组", isOn: $prefs.autoGroup)
-                Toggle("合并相同打开请求", isOn: $prefs.mergeIdenticalRequests)
+                Toggle("相同打开请求去重", isOn: $prefs.mergeIdenticalRequests)
                 Text("此设置应用于新收到的请求。").font(.caption).foregroundStyle(.secondary)
                 Text("此设置决定下次打开面板时的初始布局。").font(.caption).foregroundStyle(.secondary)
                 Toggle("松手时移入新分组", isOn: $prefs.createGroupOnDrop)

@@ -21,7 +21,6 @@ struct OpenlyMain {
     private var chooserShowsSingle: Bool?
     var statusItem: NSStatusItem?
     private let statusMenu = NSMenu()
-    var lightweightWorkItem: DispatchWorkItem?
     var closeWindowExitOverride: Bool?
     var shuttingDown = false
     private var receivedOpen = false
@@ -223,7 +222,6 @@ struct OpenlyMain {
     }
 
     func showManager() {
-        lightweightWorkItem?.cancel(); lightweightWorkItem = nil
         if managerWindow == nil {
             let store = AppStore(); self.store = store; let window = makeWindow(title: "Openly", size: NSSize(width: 1120, height: 760)); window.minSize = NSSize(width: 880, height: 600); window.contentView = NSHostingView(rootView: ManagerView(store: store)); window.delegate = self; managerWindow = window
         }
@@ -236,25 +234,16 @@ struct OpenlyMain {
             guard statusItem == nil else { return }
             let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
             item.button?.image = NSImage(systemSymbolName: "arrow.triangle.branch", accessibilityDescription: "Openly")
-            item.button?.target = self
-            item.button?.action = #selector(showStatusMenu(_:))
-            item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
             statusMenu.delegate = self
+            populateStatusMenu(statusMenu)
+            item.menu = statusMenu
             statusItem = item
         } else {
             if let statusItem { NSStatusBar.system.removeStatusItem(statusItem); self.statusItem = nil }
         }
     }
-    @objc private func showStatusMenu(_ sender: NSStatusBarButton) {
-        guard let statusItem, statusItem.button === sender, statusItem.menu == nil else { return }
-        populateStatusMenu(statusMenu)
-        // Route both mouse buttons through AppKit's status-item menu presentation.
-        statusItem.menu = statusMenu
-        sender.performClick(nil)
-    }
-
-    func menuDidClose(_ menu: NSMenu) {
-        if menu === statusMenu { statusItem?.menu = nil }
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        if menu === statusMenu { populateStatusMenu(menu) }
     }
 
     private func populateStatusMenu(_ menu: NSMenu) {
@@ -364,13 +353,14 @@ struct OpenlyMain {
         }
         if window === managerWindow {
             UserDefaults.standard.set(NSStringFromRect(window.frame), forKey: "Openly.managerFrame")
-            managerWindow = nil; store = nil
-            if closeWindowExitOverride == true || !residentBackground {
-                closeWindowExitOverride = nil
+            managerWindow = nil
+            store = nil
+            let shouldExit = closeWindowExitOverride == true
+            closeWindowExitOverride = nil
+            if shouldExit {
                 DispatchQueue.main.async { [weak self] in self?.quitOpenly() }
             } else {
-                closeWindowExitOverride = nil
-                scheduleLightweightTransition()
+                applyActivationPolicy()
             }
         }
     }
@@ -436,7 +426,7 @@ struct OpenlyMain {
         let window = managerWindow
         let shouldRestoreFocus = window?.isVisible == true && window?.isKeyWindow == true
         let policy: NSApplication.ActivationPolicy = OpenlyPreferences.dockIconVisible && managerWindow != nil ? .regular : .accessory
-        NSApp.setActivationPolicy(policy)
+        guard NSApp.activationPolicy() != policy, NSApp.setActivationPolicy(policy) else { return }
         if shouldRestoreFocus {
             DispatchQueue.main.async { [weak window] in
                 guard let window, window.isVisible else { return }
@@ -489,18 +479,6 @@ struct OpenlyMain {
         if url.isFileURL, let type = UTType(filenameExtension: url.pathExtension) { return AssociationService.current(type.identifier) }
         if let scheme = url.scheme { return AssociationService.current("scheme:\(scheme.lowercased())") }
         return nil
-    }
-    func scheduleLightweightTransition() {
-        lightweightWorkItem?.cancel(); lightweightWorkItem = nil
-        guard residentBackground else { applyActivationPolicy(); configureStatusItem(); return }
-        let delay = OpenlyPreferences.lightweightDelaySeconds
-        if delay <= 0 { applyActivationPolicy(); configureStatusItem(); return }
-        let item = DispatchWorkItem { [weak self] in
-            guard let self, self.managerWindow == nil, self.residentBackground else { return }
-            self.applyActivationPolicy(); self.configureStatusItem(); self.lightweightWorkItem = nil
-        }
-        lightweightWorkItem = item
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
     }
     func resolveManagerClose() -> Bool {
         let behavior = OpenlyPreferences.closeWindowBehavior

@@ -153,7 +153,8 @@ final class RouterModel {
     func enqueue(_ urls: [URL], explicitlyRequested: Bool = false,
                  browserLink: (origin: BrowserLinkOrigin, token: UUID, folder: URL)? = nil) {
         requiresExplicitChoice = requiresExplicitChoice || explicitlyRequested
-        let requests = queue.append(urls, mergeRepeated: browserLink == nil && settings.mergeIdenticalRequests)
+        let requests = queue.append(urls, mergeRepeated: browserLink == nil && settings.mergeIdenticalRequests,
+                                    excludingFromDeduplication: Set(browserLinks.keys))
         if let browserLink, let request = requests.first {
             browserLinks[request.id] = (browserLink.origin, browserLink.token, browserLink.folder, Date().addingTimeInterval(120))
         }
@@ -463,7 +464,6 @@ final class RouterModel {
             automationReady: option.scriptWindow.map { BrowserAutomation.mayOpen($0, appID: app.id) } ?? true,
             profileAccess: chromium ? BrowserService.profileAccessState(app.id) : .available,
             bridgeReady: BrowserBridge.hostConfigured(appID: app.id, extensionID: state.bridgeIDs[app.id]),
-            hasLocalFiles: activeGroup?.items.contains { $0.url.isFileURL } == true,
             nativeNewWindow: option.mode == "new" && !chromium && !isVSCode(app.id))
     }
 
