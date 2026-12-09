@@ -63,6 +63,10 @@ struct OpenlyMain {
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         startupWindowTask?.cancel()
+        if managerWindow == nil, routeWindow != nil {
+            showChooser()
+            return false
+        }
         showManager()
         return true
     }
@@ -180,6 +184,7 @@ struct OpenlyMain {
 
     private func showChooser() {
         guard let window = routeWindow else { return }
+        applyActivationPolicy()
         if PerformanceProbe.enabled {
             window.orderFront(nil)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { NSApp.terminate(nil) }
@@ -397,10 +402,9 @@ struct OpenlyMain {
             store = nil
             let shouldExit = closeWindowExitOverride == true
             closeWindowExitOverride = nil
+            applyActivationPolicy()
             if shouldExit {
                 DispatchQueue.main.async { [weak self] in self?.quitOpenly() }
-            } else {
-                applyActivationPolicy()
             }
         }
     }

@@ -41,6 +41,7 @@ info = {
     'CFBundleIdentifier': 'com.openly.app', 'CFBundleExecutable': 'Openly',
     'CFBundlePackageType': 'APPL', 'CFBundleVersion': build, 'CFBundleShortVersionString': version,
     'CFBundleIconFile': 'AppIcon', 'LSMinimumSystemVersion': '14.0',
+    'LSUIElement': True,
     'NSHighResolutionCapable': True, 'NSAppleEventsUsageDescription': 'Openly 根据你的选择将文件或链接打开到指定窗口，或在终端中打开目录和命令。'
 }
 safari_group = os.environ.get('OPENLY_SAFARI_APP_GROUP')
