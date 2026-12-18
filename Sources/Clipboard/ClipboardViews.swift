@@ -7,7 +7,7 @@ struct ClipboardPortalPreferences: View {
     @NativeState private var result = ""
 
     var body: some View {
-        TabView {
+        NavigationStack {
             Form {
                 Section("复制后提示") {
                     Toggle("启用剪贴板传送门", isOn: $controller.configuration.portal)
@@ -24,20 +24,24 @@ struct ClipboardPortalPreferences: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
+                    Picker("弹窗位置", selection: $controller.configuration.corner) {
+                        ForEach(["左上", "右上", "左下", "右下"], id: \.self) { Text($0).tag($0) }
+                    }
+                    SecondsStepperRow(title: "停留时长", value: $controller.configuration.duration, range: 1...120)
+                    TextField("排除应用的 Bundle ID（空格分隔）", text: $controller.configuration.excludedApplications)
+                }
+                Section("识别内容") {
                     Toggle("网址", isOn: $controller.configuration.website)
                     Toggle("文件", isOn: $controller.configuration.file)
                     Toggle("文件夹", isOn: $controller.configuration.folder)
-                    Toggle("命令", isOn: $controller.configuration.command)
                     Picker("网址首选动作", selection: $controller.configuration.websiteChooserFirst) {
                         Text("默认浏览器打开").tag(false)
                         Text("选择打开方式").tag(true)
                     }
-                    Picker("弹窗位置", selection: $controller.configuration.corner) {
-                        ForEach(["左上", "右上", "左下", "右下"], id: \.self) { Text($0).tag($0) }
+                    Toggle("命令", isOn: $controller.configuration.command)
+                    NavigationLink("命令识别设置") {
+                        commandPreferences
                     }
-                    Stepper("停留 \(Int(controller.configuration.duration)) 秒",
-                            value: $controller.configuration.duration, in: 1...120)
-                    TextField("排除应用的 Bundle ID（空格分隔）", text: $controller.configuration.excludedApplications)
                 }
                 Section("打开后移出传送门") {
                     Toggle("默认或者指定打开方式直接打开后移出项目", isOn: $controller.configuration.removesDirectlyOpenedItems)
@@ -53,42 +57,46 @@ struct ClipboardPortalPreferences: View {
                 }
             }
             .formStyle(.grouped)
-            .tabItem { Text("传送门设置") }
+            .navigationTitle("剪贴板传送门")
+        }
+    }
 
-            Form {
-                Section("命令识别") {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("命令白名单")
-                        TextField("命令白名单", text: $controller.configuration.commandAllowlist, axis: .vertical)
-                            .labelsHidden()
-                            .textFieldStyle(.roundedBorder)
-                            .multilineTextAlignment(.leading)
-                            .font(.body.monospaced())
-                        Text("用空格或换行分隔命令。")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    TextField("工作目录（留空使用主目录）", text: $controller.configuration.commandDirectory)
-                    Toggle("提供「终端打开并执行」", isOn: $controller.configuration.commandExecution)
-                }
-                Section("代码块") {
-                    Toggle("按 Shell 标签过滤代码块", isOn: $controller.configuration.shellFencesOnly)
-                    Text("关闭时读取所有代码块。开启时仅读取无标签或标记为 sh、bash、zsh、shell、console 的代码块。普通文本始终按白名单识别。")
+    private var commandPreferences: some View {
+        Form {
+            Section("识别规则") {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("命令白名单")
+                    TextField("命令白名单", text: $controller.configuration.commandAllowlist, axis: .vertical)
+                        .labelsHidden()
+                        .textFieldStyle(.roundedBorder)
+                        .multilineTextAlignment(.leading)
+                        .font(.body.monospaced())
+                    Text("用空格或换行分隔命令。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    LabeledContent("示例") {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("text 代码块中的 uname -s：仅在关闭时识别")
-                            Text("sh 代码块中的 uname -s：两种模式都识别")
-                        }
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    }
                 }
             }
-            .formStyle(.grouped)
-            .tabItem { Text("命令识别") }
+            Section("代码块") {
+                Toggle("按 Shell 标签过滤代码块", isOn: $controller.configuration.shellFencesOnly)
+                Text("关闭时读取所有代码块。开启时仅读取无标签或标记为 sh、bash、zsh、shell、console 的代码块。普通文本始终按白名单识别。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                LabeledContent("示例") {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("text 代码块中的 uname -s：仅在关闭时识别")
+                        Text("sh 代码块中的 uname -s：两种模式都识别")
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
+            }
+            Section("终端行为") {
+                TextField("工作目录（留空使用主目录）", text: $controller.configuration.commandDirectory)
+                Toggle("提供「终端打开并执行」", isOn: $controller.configuration.commandExecution)
+            }
         }
+        .formStyle(.grouped)
+        .navigationTitle("命令识别")
     }
 }
 
@@ -103,8 +111,7 @@ struct ClipboardReplacementPreferences: View {
             Section("自动文本替换") {
                 Toggle("启用自动文本替换", isOn: $controller.configuration.replacement)
                 Toggle("长按 Shift 撤回", isOn: $controller.configuration.shiftUndo)
-                Stepper("撤回窗口 \(Int(controller.configuration.undoSeconds)) 秒",
-                        value: $controller.configuration.undoSeconds, in: 0...300)
+                SecondsStepperRow(title: "撤回窗口", value: $controller.configuration.undoSeconds, range: 0...300)
             }
             Section {
                 Toggle("自动打码常见信息", isOn: $controller.configuration.commonInformationProtection)
@@ -211,15 +218,15 @@ struct ClipboardReplacementRulesPage: View {
                 Divider()
                 HStack {
                     Button("还原更改") { pendingRules = nil }
+                        .disabled(draft.wrappedValue == controller.configuration.rules)
                     Spacer()
-                    Button("应用") {
-                        if let pendingRules { controller.configuration.rules = pendingRules }
-                        pendingRules = nil
+                    ApplyControl(hasChanges: draft.wrappedValue != controller.configuration.rules) {
+                        guard let pendingRules else { return false }
+                        controller.configuration.rules = pendingRules
+                        self.pendingRules = nil
+                        return true
                     }
-                    .buttonStyle(.borderedProminent)
-                    .keyboardShortcut(.defaultAction)
                 }
-                .disabled(draft.wrappedValue == controller.configuration.rules)
                 .padding(12)
             }
             .background(.bar)

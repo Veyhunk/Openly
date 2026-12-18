@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import CoreGraphics
 import UniformTypeIdentifiers
 
 @main
@@ -22,13 +23,15 @@ struct OpenlyMain {
     var statusItem: NSStatusItem?
     private let statusMenu = NSMenu()
     private var statusMouseMonitor: Any?
+    private var appearanceObservation: NSKeyValueObservation?
     var closeWindowExitOverride: Bool?
     var shuttingDown = false
     private var receivedOpen = false
+    private var launchFinished = false
+    private var launchTrigger: StartupListeningTrigger?
     private let clipboard = ClipboardController.shared
     private let startup = StartupMonitor.shared
     private let developerMode = DeveloperMode()
-    private var startupWindowTask: Task<Void, Never>?
     private static let managerFrameKey = "Openly.managerFrame.v2"
     var residentBackground: Bool {
         OpenlyPreferences.residentBackground || startup.settings.automaticListening
@@ -36,8 +39,23 @@ struct OpenlyMain {
     func applicationWillFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
         NotificationCenter.default.addObserver(self, selector: #selector(preferencesChanged), name: OpenlyPreferences.didChange, object: nil)
-        NSAppleEventManager.shared().setEventHandler(self, andSelector: #selector(handleURL(_:reply:)), forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL))
+        let events = NSAppleEventManager.shared()
+        events.setEventHandler(self, andSelector: #selector(handleOpenApplication(_:reply:)),
+                               forEventClass: AEEventClass(kCoreEventClass), andEventID: AEEventID(kAEOpenApplication))
+        events.setEventHandler(self, andSelector: #selector(handleURL(_:reply:)),
+                               forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL))
     }
+
+    @objc private func handleOpenApplication(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
+        guard !launchFinished, launchTrigger == nil else { return }
+        let property = event.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue ?? 0
+        if property == keyAELaunchedAsLogInItem {
+            launchTrigger = .login
+        } else if property == 0 && event.paramDescriptor(forKeyword: keyAERestoreAppState)?.enumCodeValue != kAEYes {
+            launchTrigger = .directLaunch
+        }
+    }
+
     @objc func handleURL(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
         guard let value = event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue, let url = URL(string: value) else { return }
         application(NSApp, open: [url])
@@ -67,12 +85,28 @@ struct OpenlyMain {
         syncSafariTakeoverPreference()
         installMenus()
         configureStatusItem()
-        startupWindowTask = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(150))
-            guard !Task.isCancelled, let self, !self.receivedOpen, self.managerWindow == nil else { return }
-            self.startup.applicationStarted()
+        appearanceObservation = NSApp.observe(\.effectiveAppearance) { [weak self] _, _ in
+            Task { @MainActor [weak self] in self?.refreshApplicationIcon() }
+        }
+        launchFinished = true
+        if let launchTrigger { startup.begin(ifEnabledFor: launchTrigger) }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, !self.receivedOpen, self.managerWindow == nil else { return }
             self.showManager()
         }
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        startup.refreshLogin()
+        refreshApplicationIcon()
+    }
+
+    private func refreshApplicationIcon() {
+        guard let store else { return }
+        // LaunchServices may refresh the bundle icon after the process has already started.
+        let icon = NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)
+        NSApp.applicationIconImage = icon
+        store.applicationIcon = icon
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -80,7 +114,6 @@ struct OpenlyMain {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        startupWindowTask?.cancel()
         if managerWindow == nil, routeWindow != nil {
             showChooser()
             return false
@@ -89,8 +122,21 @@ struct OpenlyMain {
         return true
     }
     func application(_ application: NSApplication, open urls: [URL]) {
-        route(urls.filter { $0.scheme != "openly-route" }, explicitlyRequested: false)
+        let directURLs = routableURLs(urls)
+        if let url = directURLs.first {
+            recordOpeningLaunch(url.isFileURL ? .fileLaunch : .linkLaunch)
+        }
+        route(directURLs, explicitlyRequested: false)
         for url in urls where url.scheme == "openly-route" { acceptBrowserLink(url) }
+    }
+
+    private func recordOpeningLaunch(_ trigger: StartupListeningTrigger) {
+        guard !launchFinished, launchTrigger != .fileLaunch, launchTrigger != .linkLaunch else { return }
+        launchTrigger = trigger
+    }
+
+    private func routableURLs(_ urls: [URL]) -> [URL] {
+        urls.filter { $0.isFileURL || ["http", "https"].contains($0.scheme?.lowercased() ?? "") }
     }
 
     private var safariAppGroup: String? {
@@ -134,15 +180,15 @@ struct OpenlyMain {
               request.explicit || OpenlyPreferences.takeoverEnabled,
               (try? FileManager.default.removeItem(at: file)) != nil else { return }
         let origin = BrowserLinkOrigin(browser: request.browser, disposition: request.disposition)
+        recordOpeningLaunch(.linkLaunch)
         route([request.url], explicitlyRequested: true, browserLink: (origin, token, folder))
     }
 
     private func route(_ urls: [URL], explicitlyRequested: Bool,
                        browserLink: (origin: BrowserLinkOrigin, token: UUID, folder: URL)? = nil) {
-        let valid = urls.filter { $0.isFileURL || ["http", "https"].contains($0.scheme?.lowercased() ?? "") }
+        let valid = routableURLs(urls)
         guard !valid.isEmpty else { return }
         receivedOpen = true
-        startupWindowTask?.cancel()
         guard explicitlyRequested || OpenlyPreferences.takeoverEnabled else {
             Task {
                 await openOriginal(valid)
@@ -251,9 +297,10 @@ struct OpenlyMain {
             self.store = store
             let visibleFrame = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame
             let defaultFrame = visibleFrame.map { frame in
-                frame.insetBy(dx: frame.width * 0.175, dy: frame.height * 0.10).integral
+                frame.insetBy(dx: frame.width * 0.25, dy: frame.height * 0.10).integral
             } ?? NSRect(x: 0, y: 0, width: 900, height: 650)
             let window = makeWindow(title: "Openly", size: defaultFrame.size)
+            window.styleMask.insert(.fullSizeContentView)
             let minimumSize = NSSize(width: min(880, defaultFrame.width), height: min(600, defaultFrame.height))
             window.minSize = minimumSize
             window.contentView = NSHostingView(rootView: ManagerView(store: store, developerMode: developerMode))
@@ -267,16 +314,19 @@ struct OpenlyMain {
             managerWindow = window
         }
         applyActivationPolicy()
+        refreshApplicationIcon()
         configureStatusItem()
         managerWindow?.makeKeyAndOrderFront(nil); NSApp.activate()
     }
     func configureStatusItem() {
         if residentBackground {
-            guard statusItem == nil else { return }
+            let icon = OpenlyPreferences.menuBarIconStyle.image
+            if let statusItem {
+                statusItem.button?.image = icon
+                return
+            }
             let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
             if let button = item.button {
-                let icon = NSImage(systemSymbolName: "arrow.triangle.branch", accessibilityDescription: "Openly")
-                icon?.isTemplate = true
                 button.image = icon
                 button.target = self
                 button.action = #selector(showStatusMenu(_:))
@@ -362,7 +412,7 @@ struct OpenlyMain {
         menu.addItem(pauseItem)
         menu.addItem(.separator())
         let permissions = OpenlyPermissionKind.allCases.map { OpenlyPermissionService.state(for: $0) }
-        let pending = permissions.filter { $0 == .missing }.count
+        let pending = permissions.filter { $0 == .missing }.count + (CGPreflightListenEventAccess() ? 0 : 1)
         let terminalStatus = clipboard.configuration.portal && clipboard.configuration.command
             ? OpenlyPermissionService.automationStatus(for: OpenlyPermissionService.terminalID) : "已授权"
         let missing = pending + (["待授权", "未授权"].contains(terminalStatus) ? 1 : 0)

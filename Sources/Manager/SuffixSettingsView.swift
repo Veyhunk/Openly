@@ -24,7 +24,7 @@ struct SuffixSettingsView: View {
 
     @Bindable var store: AppStore
     @NativeState private var category = Category.types
-    @NativeState private var appSource = AppSource.all
+    @NativeState private var appSource = AppSource.thirdParty
     @NativeState private var listItem: ListItem? = .all
     @NativeState private var showPicker = false
     @NativeState private var appPathDetails: AppInfo?
@@ -40,14 +40,13 @@ struct SuffixSettingsView: View {
             }
             .labelsHidden()
             .pickerStyle(.segmented)
-            .focusEffectDisabled()
             .frame(maxWidth: 480)
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
             Divider()
             HSplitView {
                 sidebar
-                suffixTable.focusEffectDisabled()
+                suffixTable
             }
         }
         .onChange(of: store.searchRequest) { searchFocused = true }
@@ -105,7 +104,6 @@ struct SuffixSettingsView: View {
                 }
                 .labelsHidden()
                 .pickerStyle(.segmented)
-                .focusEffectDisabled()
                 .padding(8)
             }
             List(selection: Binding(get: { listItem }, set: { item in
@@ -140,7 +138,6 @@ struct SuffixSettingsView: View {
                 }
             }
             .listStyle(.sidebar)
-            .focusEffectDisabled(category != .apps)
         }
         .frame(minWidth: 125, idealWidth: 170, maxWidth: 245)
     }

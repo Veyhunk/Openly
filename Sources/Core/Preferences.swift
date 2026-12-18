@@ -1,5 +1,11 @@
 import Foundation
 
+enum MenuBarIconStyle: String, CaseIterable {
+    case current
+    case applicationMark
+    case framedApplicationMark
+}
+
 @MainActor
 enum OpenlyPreferences {
     static var settingsPane: String {
@@ -27,6 +33,15 @@ enum OpenlyPreferences {
     static var dockIconVisible: Bool {
         get { value("Openly.dockIconVisible", default: true) }
         set { defaults.set(newValue, forKey: "Openly.dockIconVisible"); notify() }
+    }
+    static var menuBarIconStyle: MenuBarIconStyle {
+        get {
+            defaults.string(forKey: "Openly.menuBarIconStyle").flatMap(MenuBarIconStyle.init(rawValue:)) ?? .current
+        }
+        set {
+            defaults.set(newValue.rawValue, forKey: "Openly.menuBarIconStyle")
+            notify()
+        }
     }
     static var residentBackground: Bool {
         get { value("Openly.residentBackground", default: true) }

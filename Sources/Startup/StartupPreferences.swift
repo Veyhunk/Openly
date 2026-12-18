@@ -5,9 +5,20 @@ struct ScriptAction: Codable, Equatable {
     var path = ""
     var arguments = ""
 }
+enum StartupListeningTrigger: String {
+    case login = "登录"
+    case directLaunch = "手动启动"
+    case unlock = "解锁"
+    case fileLaunch = "文件唤起"
+    case linkLaunch = "链接唤起"
+}
+
 struct MonitorPreferences: Codable, Equatable {
-    var startupEnabled = false
+    var loginEnabled = false
+    var directLaunchEnabled = false
     var unlockEnabled = false
+    var fileLaunchEnabled = false
+    var linkLaunchEnabled = false
     var duration: Double = 5
     var triggerHoldDuration: Double = 1
     var shiftAction = ScriptAction()
@@ -34,16 +45,26 @@ struct MonitorPreferences: Codable, Equatable {
     init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case startupEnabled, unlockEnabled, duration, triggerHoldDuration, shiftAction, timeoutAction, listeningStartNotice, triggerNotice, timeoutNotice
+        case loginEnabled, directLaunchEnabled, unlockEnabled, fileLaunchEnabled, linkLaunchEnabled
+        case duration, triggerHoldDuration, shiftAction, timeoutAction, listeningStartNotice, triggerNotice, timeoutNotice
         case noticeTitle, startMessage, triggerMessage, timeoutMessage
         case noticeSize, noticeStyle, customWidth, customHeight
         case slideInEnabled, midpointFlashEnabled
     }
 
+    private enum PreviousOpenlyKeys: String, CodingKey {
+        case startupEnabled
+    }
+
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
-        startupEnabled = try values.decode(Bool.self, forKey: .startupEnabled)
+        let previous = try decoder.container(keyedBy: PreviousOpenlyKeys.self)
+        let previousStartup = try previous.decodeIfPresent(Bool.self, forKey: .startupEnabled) ?? false
+        loginEnabled = try values.decodeIfPresent(Bool.self, forKey: .loginEnabled) ?? previousStartup
+        directLaunchEnabled = try values.decodeIfPresent(Bool.self, forKey: .directLaunchEnabled) ?? previousStartup
         unlockEnabled = try values.decode(Bool.self, forKey: .unlockEnabled)
+        fileLaunchEnabled = try values.decodeIfPresent(Bool.self, forKey: .fileLaunchEnabled) ?? false
+        linkLaunchEnabled = try values.decodeIfPresent(Bool.self, forKey: .linkLaunchEnabled) ?? false
         duration = try values.decode(Double.self, forKey: .duration)
         triggerHoldDuration = try values.decodeIfPresent(Double.self, forKey: .triggerHoldDuration) ?? 1
         shiftAction = try values.decode(ScriptAction.self, forKey: .shiftAction)
@@ -63,23 +84,25 @@ struct MonitorPreferences: Codable, Equatable {
         customWidth = try values.decodeIfPresent(Int.self, forKey: .customWidth) ?? customWidth
         customHeight = try values.decodeIfPresent(Int.self, forKey: .customHeight) ?? customHeight
     }
-    var automaticListening: Bool { startupEnabled || unlockEnabled }
+    var automaticListening: Bool {
+        loginEnabled || directLaunchEnabled || unlockEnabled || fileLaunchEnabled || linkLaunchEnabled
+    }
+
+    func listens(for trigger: StartupListeningTrigger) -> Bool {
+        switch trigger {
+        case .login: loginEnabled
+        case .directLaunch: directLaunchEnabled
+        case .unlock: unlockEnabled
+        case .fileLaunch: fileLaunchEnabled
+        case .linkLaunch: linkLaunchEnabled
+        }
+    }
 
     static let key = "Openly.startupExecution.preferences"
-    static let legacyDomain = "local.mac-clean.shift-monitor.test"
-    static let legacyKey = "macCleanMonitor.preferences"
 
     @MainActor static func load() -> Self {
-        let defaults = UserDefaults.standard
-        if let data = defaults.data(forKey: key) {
-            return (try? JSONDecoder().decode(Self.self, from: data)) ?? Self()
-        }
-        guard let data = defaults.persistentDomain(forName: legacyDomain)?[legacyKey] as? Data,
-              var old = try? JSONDecoder().decode(Self.self, from: data) else { return Self() }
-        old.shiftAction.enabled = false
-        old.timeoutAction.enabled = false
-        old.save()
-        return old
+        guard let data = UserDefaults.standard.data(forKey: key) else { return Self() }
+        return (try? JSONDecoder().decode(Self.self, from: data)) ?? Self()
     }
 
     func save() {

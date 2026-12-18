@@ -11,7 +11,6 @@ final class StartupMonitor: NSObject {
     private(set) var revealed = false
     private(set) var listening = false
     private(set) var status = "等待监听"
-    private(set) var legacyPending = false
     private(set) var loginMessage: String?
     private(set) var loginStatus = SMAppService.mainApp.status
     private var clicks: [TimeInterval] = []
@@ -26,12 +25,6 @@ final class StartupMonitor: NSObject {
     private var outcomeUncertain = false
     private var round = MonitorPreferences()
     private let logger = Logger(subsystem: "com.openly.app", category: "startup-execution")
-
-    private static let legacyLabel = "local.mac-clean.shift-monitor"
-    private static var legacyAgent: URL {
-        FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/LaunchAgents/\(legacyLabel).plist")
-    }
 
     func start() {
         refreshLogin()
@@ -71,8 +64,6 @@ final class StartupMonitor: NSObject {
 
     func refreshLogin() {
         loginStatus = SMAppService.mainApp.status
-        legacyPending = FileManager.default.fileExists(atPath: Self.legacyAgent.path) ||
-            !NSRunningApplication.runningApplications(withBundleIdentifier: MonitorPreferences.legacyDomain).isEmpty
     }
 
     func openInputMonitoringSettings() {
@@ -93,53 +84,6 @@ final class StartupMonitor: NSObject {
         refreshLogin()
     }
 
-    func retireLegacy() async {
-        refreshLogin()
-        guard loginStatus == .enabled else {
-            reportLogin("请先启用并确认 Openly 登录启动")
-            return
-        }
-        let service = "gui/\(getuid())/\(Self.legacyLabel)"
-        let agent = Self.legacyAgent
-        let ok = await Task.detached {
-            func launchctl(_ args: [String]) -> Bool {
-                let process = Process()
-                process.executableURL = URL(fileURLWithPath: "/bin/launchctl")
-                process.arguments = args
-                process.standardOutput = FileHandle.nullDevice
-                process.standardError = FileHandle.nullDevice
-                do {
-                    try process.run()
-                    process.waitUntilExit()
-                    return process.terminationStatus == 0
-                } catch { return false }
-            }
-            if launchctl(["print", service]) {
-                guard launchctl(["bootout", service]) else { return false }
-            }
-            guard !launchctl(["print", service]) else { return false }
-            do {
-                if FileManager.default.fileExists(atPath: agent.path) {
-                    try FileManager.default.moveItem(at: agent, to: agent.appendingPathExtension("disabled"))
-                }
-                return true
-            } catch { return false }
-        }.value
-        guard ok else {
-            reportLogin("旧登录项停用失败，请检查后重试")
-            return
-        }
-        for app in NSRunningApplication.runningApplications(withBundleIdentifier: MonitorPreferences.legacyDomain) {
-            app.terminate()
-        }
-        for _ in 0..<20 {
-            refreshLogin()
-            if !legacyPending { break }
-            try? await Task.sleep(for: .milliseconds(100))
-        }
-        reportLogin(legacyPending ? "旧监听器仍在运行，请退出后刷新" : "已切换到 Openly")
-    }
-
     @objc private func screenLocked() {
         locked = true
         if listening { endRound("屏幕已锁定，本轮监听结束") }
@@ -147,19 +91,19 @@ final class StartupMonitor: NSObject {
 
     @objc private func screenUnlocked() {
         locked = false
-        if settings.unlockEnabled { begin("解锁", noticeDelay: 1) }
+        begin(ifEnabledFor: .unlock)
     }
 
-    func applicationStarted() {
-        if settings.startupEnabled { begin("启动") }
+    func begin(ifEnabledFor trigger: StartupListeningTrigger) {
+        guard settings.listens(for: trigger) else { return }
+        if trigger == .login {
+            refreshLogin()
+            guard loginStatus == .enabled else { return }
+        }
+        begin(trigger.rawValue, noticeDelay: trigger == .unlock ? 1 : 0)
     }
 
     func begin(_ reason: String = "手动", noticeDelay: TimeInterval = 0) {
-        refreshLogin()
-        guard !legacyPending else {
-            report("旧 ShiftMonitor 仍在使用，请先完成登录项切换")
-            return
-        }
         guard !locked else { return }
         endRound()
         guard CGPreflightListenEventAccess(), installTap() else {

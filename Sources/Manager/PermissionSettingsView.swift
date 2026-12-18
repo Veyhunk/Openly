@@ -1,33 +1,48 @@
 import SwiftUI
 import AppKit
+import CoreGraphics
 
 struct PermissionSettingsView: View {
     @Bindable var store: AppStore
-    @NativeState private var refreshToken = 0
+    @NativeState private var permissions = PermissionSnapshot()
 
     var body: some View {
         ScrollViewReader { proxy in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("权限").font(.title2)
-                        Text("Openly 根据你选择的打开方式访问浏览器资料和窗口。授予 Openly 权限后，点击「刷新检测」。")
-                            .foregroundStyle(.secondary)
+            Form {
+                if permissions.needsAppAuthorization {
+                    Section {
+                        appDragCard
                     }
-                    LabeledContent("当前 Openly", value: Bundle.main.bundlePath)
-                        .id("permissions")
-                        .font(.callout).textSelection(.enabled)
-                    ForEach(OpenlyPermissionKind.allCases) { kind in
-                        PermissionRow(kind: kind, refreshToken: refreshToken)
-                    }
-                    browserAutomationPermissions.id(refreshToken)
-                    BrowserExtensionDiagnosticsView(store: store).id("browser-extensions")
-                    Button("刷新检测") { refreshToken += 1 }
-                        .buttonStyle(.borderedProminent)
                 }
-                .padding(24)
-                .frame(maxWidth: 760, alignment: .leading)
+
+                Section {
+                    ForEach(OpenlyPermissionKind.allCases) { kind in
+                        permissionRow(
+                            kind.title,
+                            status: permissions.states[kind, default: .unavailable].label
+                        ) {
+                            OpenlyPermissionService.openSystemSettings(for: kind)
+                        }
+                    }
+                    permissionRow(
+                        "输入监控",
+                        status: permissions.inputMonitoring ? "已授权" : "未授权"
+                    ) {
+                        StartupMonitor.shared.openInputMonitoringSettings()
+                    }
+                } header: {
+                    Text("应用权限")
+                } footer: {
+                    if !permissions.inputMonitoring {
+                        Text("若系统设置已开启输入监控但仍显示未授权，请退出并重新打开 Openly。更新后若仍然如此，请移除旧条目，再添加当前的 Openly。")
+                    }
+                }
+                .id("permissions")
+
+                browserAutomationPermissions
+                BrowserExtensionDiagnosticsView(store: store).id("browser-extensions")
             }
+            .formStyle(.grouped)
             .onChange(of: store.permissionSection, initial: true) { _, section in
                 if let section {
                     proxy.scrollTo(section, anchor: .top)
@@ -35,67 +50,97 @@ struct PermissionSettingsView: View {
                 }
             }
         }
+        .onAppear { permissions = PermissionSnapshot() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            refreshToken += 1
+            permissions = PermissionSnapshot()
         }
         .navigationTitle("权限")
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button("刷新检测", systemImage: "arrow.clockwise") {
+                    permissions = PermissionSnapshot()
+                }
+            }
+        }
+    }
+
+    private var appDragCard: some View {
+        VStack(spacing: 8) {
+            Image(nsImage: NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath))
+                .resizable()
+                .scaledToFit()
+                .frame(width: 64, height: 64)
+                .onDrag { NSItemProvider(object: Bundle.main.bundleURL as NSURL) }
+                .accessibilityLabel("可拖动的 Openly 应用图标")
+            Text("将 Openly 图标拖入系统权限列表")
+                .font(.headline)
+            Text("点「打开」进入对应权限。若列表中已有旧版 Openly，先用「−」移除旧条目，再拖入当前版本。也可用「＋」添加。")
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 12)
+    }
+
+    private func permissionRow(
+        _ title: String,
+        status: String,
+        openSettings: @escaping () -> Void
+    ) -> some View {
+        LabeledContent(title) {
+            HStack {
+                permissionStatusLabel(status)
+                Button("打开", action: openSettings)
+                    .accessibilityLabel("打开\(title)设置")
+            }
+        }
+    }
+
+    private func permissionStatusLabel(_ status: String) -> some View {
+        Text(status)
+            .foregroundStyle(status == OpenlyPermissionState.granted.label ? Color.green : Color.secondary)
     }
 
     private var browserAutomationPermissions: some View {
-        GroupBox("自动化") {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("用于读取浏览器窗口、打开链接和控制 Terminal。先启动相应应用，再请求权限。")
-                    .foregroundStyle(.secondary)
-                ForEach(BrowserAutomation.browsers.map { $0.0 } + [OpenlyPermissionService.terminalID], id: \.self) { id in
-                    let name = id == OpenlyPermissionService.terminalID ? "Terminal" : (BrowserAutomation.browsers.first { $0.0 == id }?.1 ?? id)
+        Section {
+            ForEach(PermissionSnapshot.automationTargets, id: \.0) { id, name in
+                LabeledContent(name) {
                     HStack {
-                        Text(name)
-                        Spacer()
-                        Text(OpenlyPermissionService.automationStatus(for: id)).foregroundStyle(.secondary)
+                        permissionStatusLabel(permissions.automation[id, default: "待检测"])
                         Button("请求授权…") {
                             _ = OpenlyPermissionService.automationPermission(for: id, request: true)
-                            refreshToken += 1
-                        }.disabled(NSRunningApplication.runningApplications(withBundleIdentifier: id).isEmpty)
+                            permissions = PermissionSnapshot()
+                        }
+                        .disabled(!permissions.runningApps.contains(id))
                     }
                 }
-                Button("打开系统自动化设置…") { OpenlyPermissionService.openAutomationSettings() }
-            }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Button("打开系统自动化设置…") { OpenlyPermissionService.openAutomationSettings() }
+        } header: {
+            Text("自动化")
+        } footer: {
+            Text("用于读取浏览器窗口、打开链接和控制 Terminal。先启动相应应用，再请求权限。")
         }
     }
-
 }
 
-private struct PermissionRow: View {
-    let kind: OpenlyPermissionKind
-    let refreshToken: Int
-
-    var body: some View {
-        let state = OpenlyPermissionService.state(for: kind)
-        GroupBox {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 10) {
-                    Image(systemName: state == .granted ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                        .foregroundStyle(state == .granted ? .green : .orange)
-                    Text(kind.title).font(.headline)
-                    Spacer()
-                    Text(state.label).foregroundStyle(state == .granted ? .green : .secondary)
-                }
-                Text(kind.purpose).foregroundStyle(.secondary)
-                if kind == .fullDiskAccess {
-                    Text("用于读取 Chrome / Edge 的 Local State；缺少时会回退为默认个人资料。")
-                        .font(.caption).foregroundStyle(.secondary)
-                } else {
-                    Text("用于读取已有窗口和执行窗口聚焦；默认打开、新窗口和无痕窗口不依赖此权限。")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                HStack {
-                    Spacer()
-                    Button("打开系统设置") { OpenlyPermissionService.openSystemSettings(for: kind) }
-                        .buttonStyle(.bordered)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .id("\(kind.rawValue)-\(refreshToken)")
+@MainActor
+private struct PermissionSnapshot {
+    static var automationTargets: [(String, String)] {
+        BrowserAutomation.browsers + [(OpenlyPermissionService.terminalID, "Terminal")]
     }
+
+    let states = Dictionary(uniqueKeysWithValues: OpenlyPermissionKind.allCases.map {
+        ($0, OpenlyPermissionService.state(for: $0))
+    })
+    let inputMonitoring = CGPreflightListenEventAccess()
+
+    var needsAppAuthorization: Bool {
+        !inputMonitoring || states.values.contains { $0 != .granted }
+    }
+
+    let automation = Dictionary(uniqueKeysWithValues: automationTargets.map { id, _ in
+        (id, OpenlyPermissionService.automationStatus(for: id))
+    })
+    let runningApps = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
 }

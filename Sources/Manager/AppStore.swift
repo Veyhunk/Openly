@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import Observation
 import UniformTypeIdentifiers
 
@@ -8,6 +9,7 @@ final class AppStore {
     var configurationRevision = 0
     var configurationStatus = ""
     var page = OpenlyPreferences.settingsPane
+    var applicationIcon: NSImage?
     var rows: [FileTypeRow] = []
     var apps: [AppInfo] = []
     var selected = Set<String>()

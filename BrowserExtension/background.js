@@ -7,6 +7,7 @@ function applySettings(message) {
   const operation = writes.then(async () => {
     const current = await settings();
     const { action, list } = message;
+    let entryId;
     if (action === 'preferences') {
       if (['allow', 'block'].includes(message.mode)) current.mode = message.mode;
       if (['page', 'native', 'off'].includes(message.chooser)) current.chooser = message.chooser;
@@ -14,10 +15,18 @@ function applySettings(message) {
       for (const key of Object.keys(current.triggers)) {
         if (typeof message.triggers?.[key] === 'boolean') current.triggers[key] = message.triggers[key];
       }
-    } else if (['allow', 'block'].includes(list) && action === 'add' && Array.isArray(message.rules)) {
+    } else if (['allow', 'block'].includes(list) && ['add', 'replace'].includes(action) && Array.isArray(message.rules)) {
       const rules = [...new Set(message.rules.map(rule => typeof rule === 'string' ? OpenlySites.normalize(rule) : null))];
       if (!rules.length || rules.includes(null)) return { error: '地址无效' };
-      current[list].push({ id: crypto.randomUUID(), rules, ignore: list === 'block' && message.ignore === true });
+      if (action === 'replace') {
+        const entry = current[list].find(entry => entry.id === message.id);
+        if (!entry) return { error: '此名单项已移除，请重新打开编辑窗口。' };
+        entry.rules = rules;
+        entryId = entry.id;
+      } else {
+        entryId = crypto.randomUUID();
+        current[list].push({ id: entryId, rules, ignore: list === 'block' && message.ignore === true });
+      }
     } else if (['allow', 'block'].includes(list) && action === 'remove') {
       current[list] = current[list].flatMap(entry => {
         if (message.id === entry.id) return [];
@@ -35,7 +44,7 @@ function applySettings(message) {
       return { error: '设置操作无效' };
     }
     await api.storage.local.set({ routing: current });
-    return { ok: true };
+    return entryId ? { ok: true, entryId } : { ok: true };
   });
   writes = operation.catch(() => {});
   return operation;

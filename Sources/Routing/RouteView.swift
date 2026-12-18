@@ -120,9 +120,9 @@ struct RouteView: View {
             else if showSearch { showSearch = false; model.search = ""; focusInitial() }
             else { model.onCancel?() }
         }
-        .sheet(item: $itemDetail) { itemDetailSheet($0).focusEffectDisabled() }
-        .sheet(item: $moving) { moveSheet($0.id).focusEffectDisabled() }
-        .sheet(isPresented: $model.showCommandEditor) { commandEditor.focusEffectDisabled() }
+        .sheet(item: $itemDetail) { itemDetailSheet($0) }
+        .sheet(item: $moving) { moveSheet($0.id) }
+        .sheet(isPresented: $model.showCommandEditor) { commandEditor }
         .alert("移除待打开项目？", isPresented: Binding(
             get: { pendingRemoval != nil },
             set: { if !$0 { pendingRemoval = nil } }
@@ -136,7 +136,7 @@ struct RouteView: View {
 
     private var panelContent: some View {
         VStack(spacing: 8) {
-            header.focusEffectDisabled()
+            header
             if let origin = model.currentBrowserOrigin {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("[当前]").font(.caption).foregroundStyle(.secondary)
@@ -144,12 +144,12 @@ struct RouteView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            if showSearch { searchField.focusEffectDisabled() }
-            if !model.isSingle, model.queue.grouped { groupBar.focusEffectDisabled() }
+            if showSearch { searchField }
+            if !model.isSingle, model.queue.grouped { groupBar }
             if model.isSingle { openingPane }
             else {
                 HStack(alignment: .top, spacing: 0) {
-                    itemList.focusEffectDisabled().frame(minWidth: 205, idealWidth: 285, maxWidth: 355)
+                    itemList.frame(minWidth: 205, idealWidth: 285, maxWidth: 355)
                     Divider()
                     openingPane
                 }
@@ -159,7 +159,7 @@ struct RouteView: View {
                 Text(error).font(.callout).foregroundStyle(.red)
                     .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
             }
-            if !model.isSingle { footer.focusEffectDisabled() }
+            if !model.isSingle { footer }
         }
         .padding(.horizontal, 16)
         .padding(.top, 6)
@@ -431,12 +431,12 @@ struct RouteView: View {
                 }
                 HStack {
                     Spacer()
-                    Button("取消") { itemDetail = nil }.keyboardShortcut(.cancelAction)
-                    Button("应用") {
-                        guard let requestedCount, requestedCount > 0 else { return }
+                    Button("关闭") { itemDetail = nil }.keyboardShortcut(.cancelAction)
+                    ApplyControl(hasChanges: requestedCount != model.openingCount(for: item)) {
+                        guard let requestedCount, requestedCount > 0 else { return false }
                         model.setOpeningCount(requestedCount, for: item)
-                        itemDetail = nil
-                    }.keyboardShortcut(.defaultAction).disabled((requestedCount ?? 0) < 1)
+                        return model.openingCount(for: item) == requestedCount
+                    }
                 }
             }
         }
@@ -481,7 +481,7 @@ struct RouteView: View {
                         ForEach(OpeningLayout.allCases) { layout in
                             Image(systemName: layout.symbol).accessibilityLabel(layout.rawValue).tag(layout)
                         }
-                    }.labelsHidden().pickerStyle(.segmented).frame(width: 100).focusEffectDisabled()
+                    }.labelsHidden().pickerStyle(.segmented).frame(width: 100)
                 }
             }
             permissionOverview
@@ -508,7 +508,7 @@ struct RouteView: View {
     private var simpleAppOptions: some View {
         VStack(alignment: .leading, spacing: 5) {
             appGrid
-            if showTools { toolOptions.focusEffectDisabled() }
+            if showTools { toolOptions }
         }
     }
 
@@ -589,8 +589,8 @@ struct RouteView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             ScrollView(.vertical) {
-                if showTools { toolOptions.focusEffectDisabled() }
-                else if let app = model.visibleApp { horizontalOptions(app).focusEffectDisabled() }
+                if showTools { toolOptions }
+                else if let app = model.visibleApp { horizontalOptions(app) }
             }
         }
     }
@@ -718,11 +718,11 @@ struct RouteView: View {
                                 }
                             }
                             targetStatus(app)
-                        }.focusEffectDisabled().task(id: app.id) { model.loadTargets(for: app) }
+                        }.task(id: app.id) { model.loadTargets(for: app) }
                     }
                     Divider()
                 }
-                if !model.tools.isEmpty { toolOptions.focusEffectDisabled(); Divider() }
+                if !model.tools.isEmpty { toolOptions; Divider() }
                 Button("自定义", systemImage: "plus", action: chooseCustom)
                     .modifier(AppKeyNavigation(focus: $focus, id: "custom", ids: appIDs.filter { $0 != "tools" }, columns: 1, loopTab: model.isSingle))
             }.padding(3)
@@ -783,8 +783,7 @@ struct RouteView: View {
                 let destination = model.activeGroup.flatMap(model.destination(for:))
                 let selected = destination?.appID == app.id && destination?.option?.id == option.id
                 Button(option.title) { model.choose(option, app: app) }
-                    .buttonStyle(RouteChoiceStyle(selected: selected,
-                                                  keyboardFocused: model.isSingle && focus == .option(app.id + ":" + option.id)))
+                    .buttonStyle(RouteChoiceStyle(selected: selected))
                     .accessibilityAddTraits(selected ? [.isSelected] : [])
                     .help(option.detail.isEmpty ? option.title : option.detail)
                     .focusable().focused($focus, equals: .option(app.id + ":" + option.id))
@@ -966,7 +965,6 @@ struct RouteView: View {
 
 private struct RouteChoiceStyle: ButtonStyle {
     let selected: Bool
-    var keyboardFocused = false
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -975,7 +973,7 @@ private struct RouteChoiceStyle: ButtonStyle {
             .padding(.horizontal, 13)
             .padding(.vertical, 7)
             .frame(minHeight: 33)
-            .background(selected ? Color.accentColor : keyboardFocused ? Color.accentColor.opacity(0.24) : Color(nsColor: .controlColor),
+            .background(selected ? Color.accentColor : Color(nsColor: .controlColor),
                         in: RoundedRectangle(cornerRadius: 7))
             .opacity(configuration.isPressed ? 0.72 : 1)
     }

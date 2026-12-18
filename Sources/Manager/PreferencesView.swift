@@ -8,6 +8,7 @@ struct GeneralPreferencesView: View {
     @NativeState private var dock = OpenlyPreferences.dockIconVisible
     @NativeState private var resident = OpenlyPreferences.residentBackground
     @NativeState private var close = OpenlyPreferences.closeWindowBehavior
+    @NativeState private var menuBarIcon = OpenlyPreferences.menuBarIconStyle
 
     var body: some View {
         Form {
@@ -22,17 +23,41 @@ struct GeneralPreferencesView: View {
             }
             LoginStartupSection()
             Section {
-                LabeledContent("菜单栏图标", value: "自动显示")
+                HStack(spacing: 12) {
+                    ForEach(MenuBarIconStyle.allCases, id: \.self) { style in
+                        let selected = menuBarIcon == style
+                        Button {
+                            menuBarIcon = style
+                        } label: {
+                            ZStack(alignment: .bottomTrailing) {
+                                if let image = style.image {
+                                    Image(nsImage: image)
+                                        .renderingMode(.template)
+                                        .frame(width: 52, height: 36)
+                                }
+                                if selected {
+                                    Image(systemName: "checkmark")
+                                        .font(.caption2.weight(.semibold))
+                                        .foregroundStyle(Color.accentColor)
+                                        .padding(4)
+                                }
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.bordered)
+                        .accessibilityLabel(style.title)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                    }
+                }
             } header: {
-                Text("菜单栏")
+                Text("菜单栏图标")
             } footer: {
                 Text("后台运行时可从菜单栏打开 Openly。")
             }
             Section("剪贴板") {
                 LabeledContent("监听状态", value: clipboard.pauseUntil == nil ? "正在监听" : "已暂停")
                 Toggle("定时清理剪贴板", isOn: $clipboard.configuration.cleanup)
-                Stepper("有效期 \(Int(clipboard.configuration.cleanupSeconds)) 秒",
-                        value: $clipboard.configuration.cleanupSeconds, in: 1...86_400)
+                SecondsStepperRow(title: "有效期", value: $clipboard.configuration.cleanupSeconds, range: 1...86_400)
                     .disabled(!clipboard.configuration.cleanup)
             }
             Section("配置管理") {
@@ -48,6 +73,7 @@ struct GeneralPreferencesView: View {
         .onChange(of: dock) { OpenlyPreferences.dockIconVisible = dock }
         .onChange(of: resident) { OpenlyPreferences.residentBackground = resident }
         .onChange(of: close) { OpenlyPreferences.closeWindowBehavior = close }
+        .onChange(of: menuBarIcon) { OpenlyPreferences.menuBarIconStyle = menuBarIcon }
         .onChange(of: store.configurationRevision) {
             dock = OpenlyPreferences.dockIconVisible
             resident = OpenlyPreferences.residentBackground
@@ -67,7 +93,6 @@ struct GeneralPreferencesView: View {
 
 private struct LoginStartupSection: View {
     private let monitor = StartupMonitor.shared
-    @NativeState private var switching = false
 
     var body: some View {
         Section("开机启动") {
@@ -84,17 +109,6 @@ private struct LoginStartupSection: View {
                     }
                 }
                 Button("刷新") { monitor.refreshLogin() }
-            }
-            if monitor.legacyPending {
-                Text("检测到旧 ShiftMonitor。启用 Openly 登录启动后，可将监听切换到 Openly。")
-                Button("停用旧监听并切换") {
-                    switching = true
-                    Task {
-                        await monitor.retireLegacy()
-                        switching = false
-                    }
-                }
-                .disabled(switching || monitor.loginStatus != .enabled)
             }
             if let message = monitor.loginMessage {
                 Text(message).foregroundStyle(.secondary)
@@ -207,10 +221,9 @@ struct ScriptPreferencesView: View {
         .formStyle(.grouped)
         .onChange(of: prefs) { OpenlyPreferences.routing = prefs }
         .sheet(item: $editor) { tool in
-            ScriptToolEditor(draft: tool) { value in
+            ScriptToolEditor(tool: tool, savedTool: prefs.tools.first { $0.id == tool.id }) { value in
                 if let index = prefs.tools.firstIndex(where: { $0.id == value.id }) { prefs.tools[index] = value }
                 else { prefs.tools.append(value) }
-                editor = nil
             }
         }
         .alert("删除脚本工具？", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } })) {
@@ -225,9 +238,16 @@ struct ScriptPreferencesView: View {
 
 private struct ScriptToolEditor: View {
     @Environment(\.dismiss) private var dismiss
-    @NativeState var draft: ScriptTool
+    @NativeState private var draft: ScriptTool
+    @NativeState private var savedTool: ScriptTool?
     @NativeState private var error: String?
     let save: (ScriptTool) -> Void
+
+    init(tool: ScriptTool, savedTool: ScriptTool?, save: @escaping (ScriptTool) -> Void) {
+        _draft = NativeState(initialValue: tool)
+        _savedTool = NativeState(initialValue: savedTool)
+        self.save = save
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -250,24 +270,42 @@ private struct ScriptToolEditor: View {
             if let error { Text(error).foregroundStyle(.red).font(.callout) }
             HStack {
                 Spacer()
-                Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("应用", action: saveTool).keyboardShortcut(.defaultAction)
+                Button("关闭") { dismiss() }.keyboardShortcut(.cancelAction)
+                ApplyControl(hasChanges: normalizedDraft != savedTool, apply: applyTool)
             }
         }.padding(18).frame(width: 490)
+        .onChange(of: draft) { error = nil }
     }
 
-    private func saveTool() {
+    private var normalizedDraft: ScriptTool {
         var tool = draft
         tool.name = tool.name.trimmingCharacters(in: .whitespacesAndNewlines)
         tool.path = tool.path.trimmingCharacters(in: .whitespacesAndNewlines)
         tool.extensions = tool.extensions.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !tool.name.isEmpty, !tool.extensions.isEmpty else { error = "请输入名称和适用类型"; return }
+        return tool
+    }
+
+    private func applyTool() -> Bool {
+        let tool = normalizedDraft
+        guard !tool.name.isEmpty, !tool.extensions.isEmpty else {
+            error = "请输入名称和适用类型"
+            return false
+        }
         guard tool.path.hasPrefix("/"), FileManager.default.isExecutableFile(atPath: tool.path),
               (try? tool.executable.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else {
-            error = "请选择可执行文件的绝对路径"; return
+            error = "请选择可执行文件的绝对路径"
+            return false
         }
-        do { _ = try ScriptTool.invocation(tool.arguments, urls: [URL(fileURLWithPath: "/tmp/example.txt")]) }
-        catch { self.error = error.localizedDescription; return }
+        do {
+            _ = try ScriptTool.invocation(tool.arguments, urls: [URL(fileURLWithPath: "/tmp/example.txt")])
+        } catch {
+            self.error = error.localizedDescription
+            return false
+        }
         save(tool)
+        draft = tool
+        savedTool = tool
+        error = nil
+        return true
     }
 }

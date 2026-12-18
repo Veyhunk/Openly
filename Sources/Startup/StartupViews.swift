@@ -3,32 +3,52 @@ import UniformTypeIdentifiers
 
 struct StartupSettingsView: View {
     let monitor: StartupMonitor
+    let openLoginSettings: () -> Void
     @NativeState private var draft: MonitorPreferences
 
-    init(monitor: StartupMonitor) {
+    init(monitor: StartupMonitor, openLoginSettings: @escaping () -> Void) {
         self.monitor = monitor
+        self.openLoginSettings = openLoginSettings
         _draft = NativeState(initialValue: monitor.settings)
     }
 
     var body: some View {
         Form {
-            Section("监听设置") {
-                Toggle("启动时监听 Shift", isOn: $draft.startupEnabled)
-                Toggle("解锁后监听 Shift", isOn: $draft.unlockEnabled)
+            Section {
+                Toggle("登录 macOS 后监听", isOn: $draft.loginEnabled)
+                    .disabled(monitor.loginStatus != .enabled)
+                Toggle("手动启动 Openly 时监听", isOn: $draft.directLaunchEnabled)
+                Toggle("解锁屏幕后监听", isOn: $draft.unlockEnabled)
+                Toggle("打开文件唤起 Openly 时监听", isOn: $draft.fileLaunchEnabled)
+                Toggle("打开链接唤起 Openly 时监听", isOn: $draft.linkLaunchEnabled)
+            } header: {
+                Text("监听开关")
+            } footer: {
+                VStack(alignment: .leading, spacing: 4) {
+                    if monitor.loginStatus != .enabled {
+                        HStack(alignment: .firstTextBaseline, spacing: 0) {
+                            Text(monitor.loginStatus == .requiresApproval ? "开机启动待系统批准，" : "未设置开机启动，")
+                            Button("前往设置", action: openLoginSettings)
+                                .buttonStyle(.link)
+                        }
+                    }
+                    Text("手动启动、文件和链接开关适用于 Openly 尚未运行时。")
+                }
+            }
+
+            Section("监听参数") {
                 LabeledContent("监听时长（1–300 秒）") {
                     TextField("秒数", value: $draft.duration, format: .number)
+                        .labelsHidden()
+                        .multilineTextAlignment(.trailing)
                         .frame(width: 80)
                 }
                 LabeledContent("Shift 持续时长（0.1–30 秒）") {
                     TextField("秒数", value: $draft.triggerHoldDuration, format: .number)
+                        .labelsHidden()
+                        .multilineTextAlignment(.trailing)
                         .frame(width: 80)
                 }
-                Text("启动监听用于直接启动和登录启动。打开文件或链接唤起 Openly 时跳过启动监听。")
-                    .foregroundStyle(.secondary)
-            }
-
-            Section("输入监控") {
-                Button("打开输入监控设置") { monitor.openInputMonitoringSettings() }
                 Text(monitor.status)
                     .foregroundStyle(.secondary)
             }
@@ -40,15 +60,14 @@ struct StartupSettingsView: View {
 
         }
         .formStyle(.grouped)
+        .onAppear { monitor.refreshLogin() }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) {
                 Divider()
                 HStack {
                     Button("恢复默认值") { draft = MonitorPreferences() }
                     Spacer()
-                    Button("应用", action: apply)
-                        .keyboardShortcut(.defaultAction)
-                        .buttonStyle(.borderedProminent)
+                    ApplyControl(hasChanges: settingsToApply != monitor.settings, apply: apply)
                 }
                 .padding(12)
             }
@@ -56,18 +75,27 @@ struct StartupSettingsView: View {
         }
     }
 
-    private func apply() {
-        draft.duration = draft.duration.isFinite ? min(max(draft.duration, 1), 300) : 5
-        draft.triggerHoldDuration = draft.triggerHoldDuration.isFinite
-            ? min(max(draft.triggerHoldDuration, 0.1), 30) : 1
+    private var settingsToApply: MonitorPreferences {
         var settings = monitor.settings
-        settings.startupEnabled = draft.startupEnabled
+        settings.loginEnabled = draft.loginEnabled
+        settings.directLaunchEnabled = draft.directLaunchEnabled
         settings.unlockEnabled = draft.unlockEnabled
-        settings.duration = draft.duration
-        settings.triggerHoldDuration = draft.triggerHoldDuration
+        settings.fileLaunchEnabled = draft.fileLaunchEnabled
+        settings.linkLaunchEnabled = draft.linkLaunchEnabled
+        settings.duration = draft.duration.isFinite ? min(max(draft.duration, 1), 300) : 5
+        settings.triggerHoldDuration = draft.triggerHoldDuration.isFinite
+            ? min(max(draft.triggerHoldDuration, 0.1), 30) : 1
         settings.shiftAction = draft.shiftAction
         settings.timeoutAction = draft.timeoutAction
+        return settings
+    }
+
+    private func apply() -> Bool {
+        let settings = settingsToApply
+        draft.duration = settings.duration
+        draft.triggerHoldDuration = settings.triggerHoldDuration
         monitor.update(settings)
+        return true
     }
 }
 
@@ -116,8 +144,18 @@ struct StartupNoticeSettingsView: View {
                     ForEach(NoticeSize.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
                 if draft.noticeSize == .custom {
-                    TextField("宽度（200–1200 点）", value: $draft.customWidth, format: .number)
-                    TextField("高度（76–600 点）", value: $draft.customHeight, format: .number)
+                    LabeledContent("宽度（200–1200 点）") {
+                        TextField("宽度（200–1200 点）", value: $draft.customWidth, format: .number)
+                            .labelsHidden()
+                            .multilineTextAlignment(.trailing)
+                            .frame(width: 80)
+                    }
+                    LabeledContent("高度（76–600 点）") {
+                        TextField("高度（76–600 点）", value: $draft.customHeight, format: .number)
+                            .labelsHidden()
+                            .multilineTextAlignment(.trailing)
+                            .frame(width: 80)
+                    }
                 }
                 Toggle("滑入动画", isOn: $draft.slideInEnabled)
                 Toggle("展示过半时闪烁 3 次", isOn: $draft.midpointFlashEnabled)
@@ -173,7 +211,7 @@ struct StartupToolsView: View {
         Form {
             Section("手动监听") {
                 Button("开始监听 Shift") { monitor.begin() }
-                    .disabled(monitor.listening || monitor.legacyPending)
+                    .disabled(monitor.listening)
                 Text(monitor.status)
                     .foregroundStyle(.secondary)
                 Button("查看监听日志") { openLogs() }
@@ -190,7 +228,6 @@ struct StartupToolsView: View {
             }
         }
         .formStyle(.grouped)
-        .onAppear { monitor.refreshLogin() }
     }
 
     private var supportsSpotlightTool: Bool {

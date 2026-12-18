@@ -35,25 +35,18 @@ struct ManagerView: View {
 
     private var showsStartupPages: Bool { startup.revealed || developerMode.enabled }
 
-    private var sidebarHidden: Bool { columnVisibility == .detailOnly }
-
-    private func toggleSidebar() {
-        withAnimation { columnVisibility = sidebarHidden ? .all : .detailOnly }
-    }
-
     var body: some View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
             List(selection: $store.page) {
-                Section("系统") {
+                Section {
                     Label("通用", systemImage: "gearshape").tag("通用")
-                    Label("权限", systemImage: "lock.shield").tag("权限设置")
                 }
-                Section("打开与接管") {
+                Section("文件与链接") {
                     Label("接管配置", systemImage: "arrow.up.forward.app").tag("接管配置")
                     Label("浏览器接管", systemImage: "globe").tag("浏览器接管")
                     Label("后缀管理", systemImage: "doc.text").tag("后缀管理")
                 }
-                Section("剪贴板") {
+                Section("剪贴板处理") {
                     Label("剪贴板传送门", systemImage: "clipboard").tag("剪贴板传送门")
                     Label("文本替换", systemImage: "text.badge.checkmark").tag("文本替换")
                     if developerMode.enabled {
@@ -61,22 +54,25 @@ struct ManagerView: View {
                     }
                 }
                 if showsStartupPages {
-                    Section("按启动执行") {
+                    Section("启动与解锁") {
                         Label("启动设置", systemImage: "shield").tag("启动设置")
                         Label("浮层通知", systemImage: "rectangle.on.rectangle").tag("浮层通知")
                         Label("执行工具", systemImage: "bolt").tag("执行工具")
                     }
                 }
-                Section("工具") {
+                Section("实用工具") {
                     Label("脚本工具", systemImage: "terminal").tag("脚本工具")
                     Label("检查文件", systemImage: "doc.text.magnifyingglass").tag("检查文件")
+                }
+                Section {
+                    Label("权限", systemImage: "lock.shield").tag("权限设置")
+                }
+                Section {
                     Label("关于 Openly", systemImage: "info.circle").tag("关于 Openly")
                 }
             }
             .listStyle(.sidebar)
-            .focusEffectDisabled()
             .navigationSplitViewColumnWidth(min: 150, ideal: 175, max: 210)
-            .toolbar(removing: .sidebarToggle)
         } detail: {
             VStack(spacing: 0) {
                 switch store.page {
@@ -94,11 +90,12 @@ struct ManagerView: View {
                 case "权限设置": PermissionSettingsView(store: store)
                 case "检查文件": FileCheckView()
                 case "关于 Openly":
-                    AboutSettingsView(developerMode: developerMode) {
+                    AboutSettingsView(developerMode: developerMode, applicationIcon: store.applicationIcon) {
                         startup.clickAboutIcon()
                         if startup.revealed { columnVisibility = .all }
                     }
-                case "启动设置" where showsStartupPages: StartupSettingsView(monitor: startup)
+                case "启动设置" where showsStartupPages:
+                    StartupSettingsView(monitor: startup) { store.page = "通用" }
                 case "浮层通知" where showsStartupPages: StartupNoticeSettingsView(monitor: startup)
                 case "执行工具" where showsStartupPages: StartupToolsView(monitor: startup)
                 default: OpeningPreferencesView()
@@ -117,12 +114,6 @@ struct ManagerView: View {
             .navigationTitle(store.page == "权限设置" ? "权限" : store.page)
         }
         .toolbar {
-            ToolbarItem(placement: .navigation) {
-                Button(sidebarHidden ? "显示侧栏" : "隐藏侧栏", systemImage: "sidebar.left", action: toggleSidebar)
-                    .labelStyle(.iconOnly)
-                    .help(sidebarHidden ? "显示侧栏" : "隐藏侧栏")
-                    .keyboardShortcut("s", modifiers: [.command, .control])
-            }
             if store.page == "后缀管理" {
                 ToolbarItem(placement: .primaryAction) {
                     Button("刷新", systemImage: "arrow.clockwise") { Task { await store.refresh() } }
@@ -161,6 +152,7 @@ struct ManagerView: View {
 
 private struct AboutSettingsView: View {
     let developerMode: DeveloperMode
+    let applicationIcon: NSImage?
     var activate: () -> Void
 
     private var versionLabel: String { "版本 \(AppVersion.current)（构建 \(AppVersion.build)）" }
@@ -168,7 +160,7 @@ private struct AboutSettingsView: View {
     var body: some View {
         VStack(spacing: 10) {
             Button(action: activate) {
-                Image(nsImage: NSApp.applicationIconImage)
+                Image(nsImage: applicationIcon ?? NSApp.applicationIconImage)
                     .resizable()
                     .scaledToFit()
                     .frame(width: 96, height: 96)

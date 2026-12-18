@@ -38,8 +38,33 @@ globalThis.OpenlyListDialog = function (root, { host, list, ignore = false, onSa
   cancel.textContent = '取消';
   cancel.onclick = () => dialog.close();
   const save = document.createElement('button');
-  save.textContent = '应用';
-  buttons.append(cancel, save);
+  save.textContent = ignore ? '忽略并继续' : '应用';
+  const feedback = document.createElement('span');
+  feedback.setAttribute('role', 'status');
+  buttons.append(feedback, cancel, save);
+  let savedRules;
+  let entryId;
+  let applying = false;
+  let feedbackTimer;
+
+  function selectedRules() {
+    return [...choices.querySelectorAll('input:checked')].map(input => input.value).sort();
+  }
+
+  function updateButton() {
+    if (ignore) return;
+    const dirty = !entryId || manual.value.trim() || selectedRules().join('\n') !== savedRules;
+    save.style.backgroundColor = dirty ? 'Highlight' : 'ButtonFace';
+    save.style.color = dirty ? 'HighlightText' : 'ButtonText';
+    return dirty;
+  }
+
+  function showFeedback(message) {
+    clearTimeout(feedbackTimer);
+    feedback.textContent = message;
+    feedbackTimer = setTimeout(() => { feedback.textContent = ''; }, 2500);
+  }
+
   const add = document.createElement('button');
   add.type = 'button';
   add.textContent = '加入候选地址';
@@ -54,30 +79,54 @@ globalThis.OpenlyListDialog = function (root, { host, list, ignore = false, onSa
     for (const rule of rules) addChoice(rule, OpenlySites.examples(rule), true);
     error.textContent = '';
     manual.value = '';
+    updateButton();
     return true;
   }
   add.onclick = addManualRules;
   form.append(manual, add, error, buttons);
+  form.addEventListener('input', () => {
+    if (updateButton()) showFeedback('');
+  });
+  updateButton();
   form.onsubmit = async event => {
     event.preventDefault();
-    if (!addManualRules()) return;
-    const rules = [...choices.querySelectorAll('input:checked')].map(input => input.value);
+    if (applying || !addManualRules()) return;
+    const rules = selectedRules();
     if (!rules.length) {
       error.textContent = '请至少选中或添加一个地址。';
       return;
     }
-    save.disabled = true;
+    if (entryId && rules.join('\n') === savedRules) {
+      showFeedback('已保存，无需重复点击');
+      return;
+    }
+    applying = true;
     try {
-      const reply = await OpenlyExtension.update({ action: 'add', list, rules, ignore });
-      if (!reply?.ok) throw Error(reply?.error);
-      dialog.close();
+      const reply = await OpenlyExtension.update({ action: entryId ? 'replace' : 'add', list, id: entryId, rules, ignore });
+      if (!reply?.ok || !reply.entryId) {
+        error.textContent = reply?.error || '无法应用，请重试。';
+        return;
+      }
+      if (ignore) {
+        dialog.close();
+      } else if (dialog.open) {
+        entryId = reply.entryId;
+        savedRules = rules.join('\n');
+        cancel.textContent = '关闭';
+        updateButton();
+        showFeedback('已保存');
+      }
       onSaved?.();
     } catch {
       error.textContent = '无法应用，请重试。';
-      save.disabled = false;
+    } finally {
+      applying = false;
     }
   };
-  dialog.addEventListener('close', () => dialog.remove(), { once: true });
+  dialog.addEventListener('close', () => {
+    clearTimeout(feedbackTimer);
+    dialog.remove();
+  }, { once: true });
   dialog.append(form);
   root.append(dialog);
   dialog.showModal();

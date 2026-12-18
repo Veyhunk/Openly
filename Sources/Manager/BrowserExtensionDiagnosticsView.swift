@@ -14,54 +14,51 @@ struct BrowserExtensionDiagnosticsView: View {
     }
 
     var body: some View {
-        GroupBox("浏览器扩展与对接") {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("在每个需要识别窗口的浏览器账号中分别加载 Openly 扩展，然后刷新该账号的状态和窗口。")
-                    .foregroundStyle(.secondary)
-                Picker("浏览器", selection: $browser) {
-                    ForEach(ExtensionBrowser.allCases, id: \.self) { Text($0.name).tag($0) }
+        Section("浏览器扩展与对接") {
+            Text("在每个需要识别窗口的浏览器账号中分别加载 Openly 扩展，然后刷新该账号的状态和窗口。")
+                .foregroundStyle(.secondary)
+            Picker("浏览器", selection: $browser) {
+                ForEach(ExtensionBrowser.allCases, id: \.self) { Text($0.name).tag($0) }
+            }
+            BrowserProfileDiagnostics(store: store, browser: browser).id(browser)
+            Divider()
+            LabeledContent("Firefox") {
+                HStack {
+                    Text(firefoxConnected ? "原生桥已注册" : "原生桥未注册").foregroundStyle(.secondary)
+                    Button("连接扩展") {
+                        do { try BrowserBridge.installFirefoxHost(); firefoxConnected = true }
+                        catch { store.error = error.localizedDescription }
+                    }
+                    if let folder = BrowserBridge.firefoxExtensionFolder {
+                        Button("显示扩展文件夹") {
+                            NSWorkspace.shared.activateFileViewerSelecting([folder])
+                        }
+                    }
                 }
-                BrowserProfileDiagnostics(store: store, browser: browser).id(browser)
+            }
+            ExtensionVersionStatus(installed: firefoxVersion,
+                                   bundled: BrowserBridge.packagedExtensionVersion(at: BrowserBridge.firefoxExtensionFolder),
+                                   updateHint: "请在 about:debugging 重新加载扩展，然后刷新网页。",
+                                   isLastReport: true)
+            Text("可在 Firefox 的 about:debugging 临时加载扩展的 manifest.json。")
+                .font(.caption).foregroundStyle(.secondary)
+            if let folder = BrowserBridge.safariExtensionFolder {
                 Divider()
-                LabeledContent("Firefox") {
-                    HStack {
-                        Text(firefoxConnected ? "原生桥已注册" : "原生桥未注册").foregroundStyle(.secondary)
-                        Button("连接扩展") {
-                            do { try BrowserBridge.installFirefoxHost(); firefoxConnected = true }
-                            catch { store.error = error.localizedDescription }
-                        }
-                        if let folder = BrowserBridge.firefoxExtensionFolder {
-                            Button("显示扩展文件夹") {
-                                NSWorkspace.shared.activateFileViewerSelecting([folder])
-                            }
-                        }
-                    }
+                LabeledContent("Safari") {
+                    Button("显示扩展文件夹") { NSWorkspace.shared.activateFileViewerSelecting([folder]) }
                 }
-                ExtensionVersionStatus(installed: firefoxVersion,
-                                       bundled: BrowserBridge.packagedExtensionVersion(at: BrowserBridge.firefoxExtensionFolder),
-                                       updateHint: "请在 about:debugging 重新加载扩展，然后刷新网页。",
+                ExtensionVersionStatus(installed: safariVersion,
+                                       bundled: BrowserBridge.packagedExtensionVersion(at: folder),
+                                       updateHint: "随 Openly 安装的扩展请重新打开 Safari，再检查扩展版本。临时加载的版本请使用新版文件夹重新加载。",
                                        isLastReport: true)
-                Text("可在 Firefox 的 about:debugging 临时加载扩展的 manifest.json。")
-                    .font(.caption).foregroundStyle(.secondary)
-                if let folder = BrowserBridge.safariExtensionFolder {
-                    Divider()
-                    LabeledContent("Safari") {
-                        Button("显示扩展文件夹") { NSWorkspace.shared.activateFileViewerSelecting([folder]) }
-                    }
-                    ExtensionVersionStatus(installed: safariVersion,
-                                           bundled: BrowserBridge.packagedExtensionVersion(at: folder),
-                                           updateHint: "随 Openly 安装的扩展请重新打开 Safari，再检查扩展版本。临时加载的版本请使用新版文件夹重新加载。",
-                                           isLastReport: true)
-                    Text(Bundle.main.object(forInfoDictionaryKey: "OpenlySafariAppGroup") != nil
-                         ? "在 Safari 的扩展设置中启用 Openly。"
-                         : "可在支持临时加载的 Safari 版本中测试页面内询问。原生转发需要签名的 Safari 扩展。")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                Button("读取 Firefox 和 Safari 扩展版本", systemImage: "arrow.clockwise", action: refreshReportedVersions)
-                Text("在浏览器中打开 Openly 扩展菜单一次，再读取版本。")
+                Text(Bundle.main.object(forInfoDictionaryKey: "OpenlySafariAppGroup") != nil
+                     ? "在 Safari 的扩展设置中启用 Openly。"
+                     : "可在支持临时加载的 Safari 版本中测试页面内询问。原生转发需要签名的 Safari 扩展。")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            Button("读取 Firefox 和 Safari 扩展版本", systemImage: "arrow.clockwise", action: refreshReportedVersions)
+            Text("在浏览器中打开 Openly 扩展菜单一次，再读取版本。")
+                .font(.caption).foregroundStyle(.secondary)
         }
         .onAppear(perform: refreshReportedVersions)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
