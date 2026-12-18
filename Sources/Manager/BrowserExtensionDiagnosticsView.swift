@@ -106,12 +106,35 @@ private struct BrowserProfileDiagnostics: View {
     @NativeState private var profiles: BrowserProfileReadResult?
     @NativeState private var checks: [String: Check] = [:]
     @NativeState private var extensionID = ""
+    @NativeState private var connectionError: String?
+    @NativeFocus private var extensionIDFocused: Bool
     @NativeState private var installingProfileName: String?
     @NativeState private var preparingInstall = false
     @NativeState private var manualNavigation = false
     @NativeState private var preparingUpdate = false
 
     private var normalizedID: String { extensionID.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private var extensionIDError: String? {
+        guard !normalizedID.isEmpty, !BrowserBridge.validExtensionID(normalizedID) else { return nil }
+        return "扩展 ID 由 32 个 a–p 的小写字母组成，请从浏览器的扩展管理页复制。"
+    }
+
+    private func connectExtension() {
+        guard !normalizedID.isEmpty else { return }
+        if extensionIDError != nil {
+            extensionIDFocused = true
+            return
+        }
+        do {
+            try store.connectBrowserExtension(browser, extensionID: normalizedID)
+            connectionError = nil
+            checks = [:]
+        } catch {
+            connectionError = error.localizedDescription
+            extensionIDFocused = true
+        }
+    }
 
     private var installedApp: AppInfo? {
         if let app = store.apps.first(where: { $0.id == browser.rawValue }),
@@ -129,16 +152,22 @@ private struct BrowserProfileDiagnostics: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if let app = installedApp {
-                HStack {
-                    TextField("扩展 ID", text: $extensionID, prompt: Text("从扩展管理页复制 ID"))
-                        .textFieldStyle(.roundedBorder)
-                    Button("连接扩展") {
-                        do {
-                            try store.connectBrowserExtension(browser, extensionID: normalizedID)
-                            checks = [:]
-                        } catch { store.error = error.localizedDescription }
+                LabeledContent("扩展 ID") {
+                    HStack {
+                        TextField("扩展 ID", text: $extensionID, prompt: Text("从扩展管理页复制 ID"))
+                            .labelsHidden()
+                            .textFieldStyle(.roundedBorder)
+                            .focused($extensionIDFocused)
+                            .onChange(of: extensionID) { connectionError = nil }
+                            .onSubmit { if !checksInProgress { connectExtension() } }
+                        Button("连接扩展", action: connectExtension)
+                            .disabled(checksInProgress || normalizedID.isEmpty)
                     }
-                    .disabled(!BrowserBridge.validExtensionID(normalizedID) || checksInProgress)
+                }
+                if let message = connectionError ?? extensionIDError {
+                    Label(message, systemImage: "exclamationmark.circle")
+                        .font(.caption)
+                        .foregroundStyle(.red)
                 }
                 Text(BrowserBridge.connectionHint(appID: browser.rawValue, extensionID: store.state.bridgeIDs[browser.rawValue]))
                     .font(.caption).foregroundStyle(.secondary)

@@ -24,10 +24,34 @@ final class DeveloperMode {
     }
 }
 
+@MainActor
+@Observable
+final class SettingsDrafts {
+    var replacementRules: [ClipboardRule]?
+    var startup: MonitorPreferences?
+    var startupDuration: String?
+    var shiftHoldDuration: String?
+
+    var hasUnappliedChanges: Bool {
+        let current = StartupMonitor.shared.settings
+        return startupDuration.map { !SecondsStepperRow.isValid($0, in: 1...300) } == true
+            || shiftHoldDuration.map { !SecondsStepperRow.isValid($0, in: 0.1...30) } == true
+            || startup.map { StartupSettingsView.settingsToApply($0, over: current) != current } == true
+            || replacementRules.map { $0 != ClipboardController.shared.configuration.rules } == true
+    }
+
+    func reset() {
+        replacementRules = nil
+        startup = nil
+        startupDuration = nil
+        shiftHoldDuration = nil
+    }
+}
+
 struct ManagerView: View {
     @Bindable var store: AppStore
     let developerMode: DeveloperMode
-    @NativeState private var replacementRuleDraft: [ClipboardRule]?
+    @Bindable var drafts: SettingsDrafts
     @NativeState private var columnVisibility: NavigationSplitViewVisibility = .all
 
     private let startup = StartupMonitor.shared
@@ -83,7 +107,7 @@ struct ManagerView: View {
                         store.page = "自定义替换"
                     }
                 case "自定义替换":
-                    ClipboardReplacementRulesPage(pendingRules: $replacementRuleDraft)
+                    ClipboardReplacementRulesPage(pendingRules: $drafts.replacementRules)
                 case "后缀管理": SuffixSettingsView(store: store)
                 case "脚本工具": ScriptPreferencesView()
                 case "浏览器接管": BrowserTakeoverSettingsView(store: store)
@@ -95,7 +119,7 @@ struct ManagerView: View {
                         if startup.revealed { columnVisibility = .all }
                     }
                 case "启动设置" where showsStartupPages:
-                    StartupSettingsView(monitor: startup) { store.page = "通用" }
+                    StartupSettingsView(monitor: startup, drafts: drafts) { store.page = "通用" }
                 case "浮层通知" where showsStartupPages: StartupNoticeSettingsView(monitor: startup)
                 case "执行工具" where showsStartupPages: StartupToolsView(monitor: startup)
                 default: OpeningPreferencesView()
@@ -136,7 +160,9 @@ struct ManagerView: View {
                 OpenlyPreferences.settingsPane = store.page
             }
         }
-        .onChange(of: store.configurationRevision) { replacementRuleDraft = nil }
+        .onChange(of: store.configurationRevision) {
+            drafts.reset()
+        }
         .sheet(isPresented: $store.showPlan, onDismiss: {
             if store.presentResultsAfterPlan {
                 store.presentResultsAfterPlan = false

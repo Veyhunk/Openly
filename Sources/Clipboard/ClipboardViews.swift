@@ -199,7 +199,7 @@ struct ClipboardReplacementRulesPage: View {
                 }
                 Button("新增规则", systemImage: "plus") { draft.wrappedValue.append(.empty) }
             }
-            Section("替换测试") {
+            Section {
                 TextField("输入", text: $sample, axis: .vertical)
                 Button("运行测试") {
                     let preview = controller.replacementPreview(sample, rules: draft.wrappedValue)
@@ -210,6 +210,10 @@ struct ClipboardReplacementRulesPage: View {
                     }
                 }
                 Text(result).textSelection(.enabled)
+            } header: {
+                Text("替换测试")
+            } footer: {
+                Text("规则在点「应用」后生效，切换页面会保留草稿。")
             }
         }
         .formStyle(.grouped)
@@ -221,7 +225,8 @@ struct ClipboardReplacementRulesPage: View {
                         .disabled(draft.wrappedValue == controller.configuration.rules)
                     Spacer()
                     ApplyControl(hasChanges: draft.wrappedValue != controller.configuration.rules) {
-                        guard let pendingRules else { return false }
+                        guard let pendingRules,
+                              pendingRules.allSatisfy({ !$0.enabled || $0.validationMessage == nil }) else { return false }
                         controller.configuration.rules = pendingRules
                         self.pendingRules = nil
                         return true

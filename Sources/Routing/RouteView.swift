@@ -48,6 +48,8 @@ struct RouteView: View {
     @NativeState private var itemDetail: ItemDetail?
     @NativeState private var pendingRemoval: [OpenRequest]?
     @NativeState private var countDraft = ""
+    @NativeState private var discardCount = false
+    @NativeFocus private var countFocused: Bool
     @NativeState private var drag: RouteDrag?
     @NativeState private var dragLocation: CGPoint?
     @NativeState private var dropFrames: [DropSlot: CGRect] = [:]
@@ -407,6 +409,7 @@ struct RouteView: View {
     private func itemDetailSheet(_ detail: ItemDetail) -> some View {
         let item = detail.id
         let requestedCount = Int(countDraft.trimmingCharacters(in: .whitespacesAndNewlines))
+        let countChanged = detail.action == .count && requestedCount != model.openingCount(for: item)
         return VStack(alignment: .leading, spacing: 12) {
             switch detail.action {
             case .path:
@@ -423,17 +426,33 @@ struct RouteView: View {
                 Text("修改打开次数").font(.headline)
                 Text(item.url.isFileURL ? item.url.lastPathComponent : item.url.absoluteString)
                     .foregroundStyle(.secondary).lineLimit(2).truncationMode(.middle)
-                TextField("打开次数", text: $countDraft).textFieldStyle(.roundedBorder)
+                LabeledContent("打开次数") {
+                    TextField("打开次数", text: $countDraft)
+                        .labelsHidden()
+                        .textFieldStyle(.roundedBorder)
+                        .multilineTextAlignment(.trailing)
+                        .frame(width: 90)
+                        .focused($countFocused)
+                }
                 if let requestedCount, requestedCount > 0 {
                     Text("设为 1 时隐藏次数。").font(.caption).foregroundStyle(.secondary)
                 } else {
-                    Text("请输入大于 0 的整数。").font(.caption).foregroundStyle(.secondary)
+                    Label("请输入大于 0 的整数。", systemImage: "exclamationmark.circle")
+                        .font(.caption)
+                        .foregroundStyle(.red)
                 }
                 HStack {
                     Spacer()
-                    Button("关闭") { itemDetail = nil }.keyboardShortcut(.cancelAction)
-                    ApplyControl(hasChanges: requestedCount != model.openingCount(for: item)) {
-                        guard let requestedCount, requestedCount > 0 else { return false }
+                    Button("关闭") {
+                        if countChanged { discardCount = true }
+                        else { itemDetail = nil }
+                    }
+                    .keyboardShortcut(.cancelAction)
+                    ApplyControl(hasChanges: countChanged) {
+                        guard let requestedCount, requestedCount > 0 else {
+                            countFocused = true
+                            return false
+                        }
                         model.setOpeningCount(requestedCount, for: item)
                         return model.openingCount(for: item) == requestedCount
                     }
@@ -442,6 +461,11 @@ struct RouteView: View {
         }
         .padding(18)
         .frame(width: 380)
+        .interactiveDismissDisabled(countChanged)
+        .confirmationDialog("放弃未应用的次数更改？", isPresented: $discardCount, titleVisibility: .visible) {
+            Button("放弃更改", role: .destructive) { itemDetail = nil }
+            Button("继续编辑", role: .cancel) {}
+        }
     }
 
     @ViewBuilder private func itemActions(_ item: OpenRequest) -> some View {

@@ -4,6 +4,15 @@ struct ScriptAction: Codable, Equatable {
     var enabled = false
     var path = ""
     var arguments = ""
+
+    var pathError: String? {
+        guard enabled else { return nil }
+        let expanded = (path as NSString).expandingTildeInPath
+        guard expanded.hasPrefix("/"), FileManager.default.fileExists(atPath: expanded) else {
+            return "请选择存在的脚本或应用路径。"
+        }
+        return nil
+    }
 }
 enum StartupListeningTrigger: String {
     case login = "登录"

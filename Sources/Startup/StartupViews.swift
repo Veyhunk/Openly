@@ -3,24 +3,30 @@ import UniformTypeIdentifiers
 
 struct StartupSettingsView: View {
     let monitor: StartupMonitor
+    @Bindable var drafts: SettingsDrafts
     let openLoginSettings: () -> Void
-    @NativeState private var draft: MonitorPreferences
+    private var hasValidNumbers: Bool {
+        drafts.startupDuration.map { SecondsStepperRow.isValid($0, in: 1...300) } != false
+            && drafts.shiftHoldDuration.map { SecondsStepperRow.isValid($0, in: 0.1...30) } != false
+    }
 
-    init(monitor: StartupMonitor, openLoginSettings: @escaping () -> Void) {
-        self.monitor = monitor
-        self.openLoginSettings = openLoginSettings
-        _draft = NativeState(initialValue: monitor.settings)
+    private var hasChanges: Bool {
+        !hasValidNumbers || drafts.startup.map { Self.settingsToApply($0, over: monitor.settings) != monitor.settings } == true
+    }
+
+    private var draft: Binding<MonitorPreferences> {
+        Binding(get: { drafts.startup ?? monitor.settings }, set: { drafts.startup = $0 })
     }
 
     var body: some View {
         Form {
             Section {
-                Toggle("登录 macOS 后监听", isOn: $draft.loginEnabled)
+                Toggle("登录 macOS 后监听", isOn: draft.loginEnabled)
                     .disabled(monitor.loginStatus != .enabled)
-                Toggle("手动启动 Openly 时监听", isOn: $draft.directLaunchEnabled)
-                Toggle("解锁屏幕后监听", isOn: $draft.unlockEnabled)
-                Toggle("打开文件唤起 Openly 时监听", isOn: $draft.fileLaunchEnabled)
-                Toggle("打开链接唤起 Openly 时监听", isOn: $draft.linkLaunchEnabled)
+                Toggle("手动启动 Openly 时监听", isOn: draft.directLaunchEnabled)
+                Toggle("解锁屏幕后监听", isOn: draft.unlockEnabled)
+                Toggle("打开文件唤起 Openly 时监听", isOn: draft.fileLaunchEnabled)
+                Toggle("打开链接唤起 Openly 时监听", isOn: draft.linkLaunchEnabled)
             } header: {
                 Text("监听开关")
             } footer: {
@@ -37,25 +43,20 @@ struct StartupSettingsView: View {
             }
 
             Section("监听参数") {
-                LabeledContent("监听时长（1–300 秒）") {
-                    TextField("秒数", value: $draft.duration, format: .number)
-                        .labelsHidden()
-                        .multilineTextAlignment(.trailing)
-                        .frame(width: 80)
-                }
-                LabeledContent("Shift 持续时长（0.1–30 秒）") {
-                    TextField("秒数", value: $draft.triggerHoldDuration, format: .number)
-                        .labelsHidden()
-                        .multilineTextAlignment(.trailing)
-                        .frame(width: 80)
-                }
+                SecondsStepperRow(title: "监听时长", value: draft.duration, range: 1...300, draftInput: $drafts.startupDuration)
+                SecondsStepperRow(title: "Shift 持续时长", value: draft.triggerHoldDuration, range: 0.1...30,
+                                  step: 0.1, draftInput: $drafts.shiftHoldDuration)
                 Text(monitor.status)
                     .foregroundStyle(.secondary)
             }
 
             Section("事件动作") {
-                StartupActionFields(title: "按住 Shift 后执行", action: $draft.shiftAction)
-                StartupActionFields(title: "超时后执行", action: $draft.timeoutAction)
+                StartupActionFields(title: "按住 Shift 后执行", action: draft.shiftAction)
+                StartupActionFields(title: "超时后执行", action: draft.timeoutAction)
+            }
+            Section {
+                Text("更改在点「应用」后生效，切换页面会保留草稿。")
+                    .foregroundStyle(.secondary)
             }
 
         }
@@ -65,9 +66,13 @@ struct StartupSettingsView: View {
             VStack(spacing: 0) {
                 Divider()
                 HStack {
-                    Button("恢复默认值") { draft = MonitorPreferences() }
+                    Button("恢复默认值") {
+                        drafts.startup = MonitorPreferences()
+                        drafts.startupDuration = nil
+                        drafts.shiftHoldDuration = nil
+                    }
                     Spacer()
-                    ApplyControl(hasChanges: settingsToApply != monitor.settings, apply: apply)
+                    ApplyControl(hasChanges: hasChanges, apply: apply)
                 }
                 .padding(12)
             }
@@ -75,8 +80,8 @@ struct StartupSettingsView: View {
         }
     }
 
-    private var settingsToApply: MonitorPreferences {
-        var settings = monitor.settings
+    static func settingsToApply(_ draft: MonitorPreferences, over current: MonitorPreferences) -> MonitorPreferences {
+        var settings = current
         settings.loginEnabled = draft.loginEnabled
         settings.directLaunchEnabled = draft.directLaunchEnabled
         settings.unlockEnabled = draft.unlockEnabled
@@ -91,10 +96,12 @@ struct StartupSettingsView: View {
     }
 
     private func apply() -> Bool {
-        let settings = settingsToApply
-        draft.duration = settings.duration
-        draft.triggerHoldDuration = settings.triggerHoldDuration
-        monitor.update(settings)
+        guard hasValidNumbers, let pendingDraft = drafts.startup,
+              pendingDraft.shiftAction.pathError == nil, pendingDraft.timeoutAction.pathError == nil else { return false }
+        monitor.update(Self.settingsToApply(pendingDraft, over: monitor.settings))
+        drafts.startup = nil
+        drafts.startupDuration = nil
+        drafts.shiftHoldDuration = nil
         return true
     }
 }
@@ -117,6 +124,11 @@ private struct StartupActionFields: View {
                     }
                 }
             }
+            if let error = action.pathError {
+                Label(error, systemImage: "exclamationmark.circle")
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
             TextField("参数（按空白分隔）", text: $action.arguments)
         }
     }
@@ -125,6 +137,7 @@ private struct StartupActionFields: View {
 struct StartupNoticeSettingsView: View {
     let monitor: StartupMonitor
     @NativeState private var draft: MonitorPreferences
+    @NativeState private var sizeReset = 0
 
     init(monitor: StartupMonitor) {
         self.monitor = monitor
@@ -144,18 +157,10 @@ struct StartupNoticeSettingsView: View {
                     ForEach(NoticeSize.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
                 if draft.noticeSize == .custom {
-                    LabeledContent("宽度（200–1200 点）") {
-                        TextField("宽度（200–1200 点）", value: $draft.customWidth, format: .number)
-                            .labelsHidden()
-                            .multilineTextAlignment(.trailing)
-                            .frame(width: 80)
-                    }
-                    LabeledContent("高度（76–600 点）") {
-                        TextField("高度（76–600 点）", value: $draft.customHeight, format: .number)
-                            .labelsHidden()
-                            .multilineTextAlignment(.trailing)
-                            .frame(width: 80)
-                    }
+                    SecondsStepperRow(title: "宽度", value: noticeDimension($draft.customWidth), range: 200...1200, unit: "点", wholeNumbers: true)
+                        .id(sizeReset)
+                    SecondsStepperRow(title: "高度", value: noticeDimension($draft.customHeight), range: 76...600, unit: "点", wholeNumbers: true)
+                        .id(-sizeReset - 1)
                 }
                 Toggle("滑入动画", isOn: $draft.slideInEnabled)
                 Toggle("展示过半时闪烁 3 次", isOn: $draft.midpointFlashEnabled)
@@ -168,7 +173,12 @@ struct StartupNoticeSettingsView: View {
             }
 
             Section {
-                Button("恢复默认值") { draft = MonitorPreferences() }
+                Button("恢复默认值") {
+                    draft = MonitorPreferences()
+                    sizeReset += 1
+                }
+            } footer: {
+                Text("此页的更改会立即生效。")
             }
         }
         .formStyle(.grouped)
@@ -183,6 +193,10 @@ struct StartupNoticeSettingsView: View {
                 Button("预览") { monitor.preview(draft, message: message.wrappedValue) }
             }
         }
+    }
+
+    private func noticeDimension(_ value: Binding<Int>) -> Binding<Double> {
+        Binding(get: { Double(value.wrappedValue) }, set: { value.wrappedValue = Int($0) })
     }
 
     private func applyNoticeChanges() {

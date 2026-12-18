@@ -37,11 +37,16 @@ struct ApplyControl: View {
 
     private func submit() {
         guard hasChanges else {
-            feedback = Feedback(message: didApply ? "已保存，无需重复点击" : "没有待应用的更改")
+            showFeedback(didApply ? "已保存，无需重复点击" : "没有待应用的更改")
             return
         }
         guard apply() else { return }
         didApply = true
-        feedback = Feedback(message: "已保存")
+        showFeedback("已保存")
+    }
+
+    private func showFeedback(_ message: String) {
+        feedback = Feedback(message: message)
+        AccessibilityNotification.Announcement(message).post()
     }
 }

@@ -55,10 +55,17 @@ final class AppStore {
         return state.records.first { $0.id == row.typeID }?.previousAppID
     }
 
-    func addSuffix(_ input: String) async {
+    static func validSuffix(_ input: String) -> String? {
         let suffix = RoutingRules.normalize(input)
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_+"))
         guard !suffix.isEmpty, suffix.unicodeScalars.allSatisfy(allowed.contains), RoutingRules.typeID(suffix) != nil else {
+            return nil
+        }
+        return suffix
+    }
+
+    func addSuffix(_ input: String) async {
+        guard let suffix = Self.validSuffix(input) else {
             error = "请输入单个有效的文件后缀，例如 .pdf"
             return
         }

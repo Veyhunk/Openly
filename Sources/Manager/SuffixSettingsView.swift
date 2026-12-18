@@ -32,6 +32,7 @@ struct SuffixSettingsView: View {
     @NativeState private var showAdd = false
     @NativeState private var newSuffix = ""
     @NativeFocus private var searchFocused: Bool
+    @NativeFocus private var suffixFocused: Bool
 
     var body: some View {
         VStack(spacing: 0) {
@@ -74,14 +75,38 @@ struct SuffixSettingsView: View {
             .padding(22)
             .frame(width: 520, alignment: .leading)
         }
-        .alert("添加文件后缀", isPresented: $showAdd) {
-            TextField("例如 .pdf", text: $newSuffix)
-            Button("取消", role: .cancel) {}
-            Button("添加") {
-                let suffix = newSuffix
-                selectCategory(.types)
-                Task { await store.addSuffix(suffix) }
+        .sheet(isPresented: $showAdd) {
+            let validSuffix = AppStore.validSuffix(newSuffix)
+            VStack(alignment: .leading, spacing: 12) {
+                Text("添加文件后缀").font(.headline)
+                LabeledContent("文件后缀") {
+                    TextField("文件后缀", text: $newSuffix, prompt: Text("例如 .pdf"))
+                        .labelsHidden()
+                        .textFieldStyle(.roundedBorder)
+                        .focused($suffixFocused)
+                }
+                if !newSuffix.isEmpty, validSuffix == nil {
+                    Label("请输入单个有效的文件后缀，例如 .pdf。", systemImage: "exclamationmark.circle")
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                }
+                HStack {
+                    Spacer()
+                    Button("取消", role: .cancel) { showAdd = false }
+                        .keyboardShortcut(.cancelAction)
+                    Button("添加") {
+                        guard let validSuffix else { return }
+                        showAdd = false
+                        selectCategory(.types)
+                        Task { await store.addSuffix(validSuffix) }
+                    }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(validSuffix == nil)
+                }
             }
+            .padding(20)
+            .frame(width: 400)
+            .defaultFocus($suffixFocused, true)
         }
     }
 

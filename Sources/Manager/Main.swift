@@ -32,6 +32,7 @@ struct OpenlyMain {
     private let clipboard = ClipboardController.shared
     private let startup = StartupMonitor.shared
     private let developerMode = DeveloperMode()
+    private let settingsDrafts = SettingsDrafts()
     private static let managerFrameKey = "Openly.managerFrame.v2"
     var residentBackground: Bool {
         OpenlyPreferences.residentBackground || startup.settings.automaticListening
@@ -303,7 +304,7 @@ struct OpenlyMain {
             window.styleMask.insert(.fullSizeContentView)
             let minimumSize = NSSize(width: min(880, defaultFrame.width), height: min(600, defaultFrame.height))
             window.minSize = minimumSize
-            window.contentView = NSHostingView(rootView: ManagerView(store: store, developerMode: developerMode))
+            window.contentView = NSHostingView(rootView: ManagerView(store: store, developerMode: developerMode, drafts: settingsDrafts))
             if let value = UserDefaults.standard.string(forKey: Self.managerFrameKey),
                let savedFrame = restorableManagerFrame(NSRectFromString(value), minimumSize: minimumSize) {
                 window.setFrame(savedFrame, display: false)
@@ -493,6 +494,7 @@ struct OpenlyMain {
         }
         if sender === managerWindow {
             if store?.busy == true { store?.stop = true; return false }
+            guard confirmDiscardSettings() else { return false }
             guard residentBackground else { return true }
             return resolveManagerClose()
         }
@@ -507,6 +509,7 @@ struct OpenlyMain {
         }
         if window === managerWindow {
             developerMode.reset()
+            settingsDrafts.reset()
             startup.hideSettings()
             UserDefaults.standard.set(NSStringFromRect(window.frame), forKey: Self.managerFrameKey)
             managerWindow = nil
@@ -522,7 +525,7 @@ struct OpenlyMain {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if shuttingDown { return .terminateNow }
         if router?.busy == true || store?.busy == true { store?.stop = true; let alert = NSAlert(); alert.messageText = "正在完成当前操作"; alert.informativeText = "当前打开或关联修改完成后才能退出。"; alert.runModal(); return .terminateCancel }
-        return .terminateNow
+        return confirmDiscardSettings() ? .terminateNow : .terminateCancel
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { closeWindowExitOverride ?? !residentBackground }
     func installMenus() {
@@ -565,7 +568,18 @@ struct OpenlyMain {
         NSApp.mainMenu = main
         NSApp.windowsMenu = window
     }
+    private func confirmDiscardSettings() -> Bool {
+        guard settingsDrafts.hasUnappliedChanges else { return true }
+        let alert = NSAlert()
+        alert.messageText = "放弃未应用的设置？"
+        alert.informativeText = "启动设置或自定义替换中的草稿会被丢弃。"
+        alert.addButton(withTitle: "继续编辑")
+        alert.addButton(withTitle: "放弃更改").hasDestructiveAction = true
+        return alert.runModal() == .alertSecondButtonReturn
+    }
+
     @objc func quitOpenly() {
+        guard confirmDiscardSettings() else { return }
         shuttingDown = true
         NSApp.terminate(nil)
     }

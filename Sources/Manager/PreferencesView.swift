@@ -240,10 +240,17 @@ private struct ScriptToolEditor: View {
     @Environment(\.dismiss) private var dismiss
     @NativeState private var draft: ScriptTool
     @NativeState private var savedTool: ScriptTool?
+    private enum Field: Hashable { case name, path, extensions, arguments }
+
+    private let initialTool: ScriptTool
     @NativeState private var error: String?
+    @NativeState private var errorField: Field?
+    @NativeState private var confirmDiscard = false
+    @NativeFocus private var focusedField: Field?
     let save: (ScriptTool) -> Void
 
     init(tool: ScriptTool, savedTool: ScriptTool?, save: @escaping (ScriptTool) -> Void) {
+        initialTool = tool
         _draft = NativeState(initialValue: tool)
         _savedTool = NativeState(initialValue: savedTool)
         self.save = save
@@ -254,27 +261,64 @@ private struct ScriptToolEditor: View {
             Text("脚本工具").font(.headline)
             Form {
                 TextField("名称", text: $draft.name)
+                    .focused($focusedField, equals: .name)
+                fieldError(.name)
                 HStack {
                     TextField("可执行文件路径", text: $draft.path)
+                        .focused($focusedField, equals: .path)
                     Button("选择…") {
                         let panel = NSOpenPanel()
                         panel.canChooseDirectories = false
                         if panel.runModal() == .OK, let url = panel.url { draft.path = url.path }
                     }
                 }
+                fieldError(.path)
                 TextField("文件后缀", text: $draft.extensions)
+                    .focused($focusedField, equals: .extensions)
+                fieldError(.extensions)
                 TextField("参数模板", text: $draft.arguments)
+                    .focused($focusedField, equals: .arguments)
+                fieldError(.arguments)
                 Text("使用 {item} 传入单项，或用 {items} 传入列表。网页可使用 web 作为适用类型。")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            if let error { Text(error).foregroundStyle(.red).font(.callout) }
+            Text("更改在点「应用」后生效。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
             HStack {
                 Spacer()
-                Button("关闭") { dismiss() }.keyboardShortcut(.cancelAction)
-                ApplyControl(hasChanges: normalizedDraft != savedTool, apply: applyTool)
+                Button("关闭") {
+                    if hasDraftEdits { confirmDiscard = true }
+                    else { dismiss() }
+                }
+                .keyboardShortcut(.cancelAction)
+                ApplyControl(hasChanges: hasChanges, apply: applyTool)
             }
         }.padding(18).frame(width: 490)
+        .interactiveDismissDisabled(hasDraftEdits)
+        .confirmationDialog("放弃未应用的脚本工具更改？", isPresented: $confirmDiscard, titleVisibility: .visible) {
+            Button("放弃更改", role: .destructive) { dismiss() }
+            Button("继续编辑", role: .cancel) {}
+        }
         .onChange(of: draft) { error = nil }
+    }
+
+    private var hasChanges: Bool { normalizedDraft != savedTool }
+    private var hasDraftEdits: Bool { draft != (savedTool ?? initialTool) }
+
+    @ViewBuilder private func fieldError(_ field: Field) -> some View {
+        if errorField == field, let error {
+            Label(error, systemImage: "exclamationmark.circle")
+                .foregroundStyle(.red)
+                .font(.caption)
+        }
+    }
+
+    private func reject(_ field: Field, _ message: String) -> Bool {
+        errorField = field
+        error = message
+        focusedField = field
+        return false
     }
 
     private var normalizedDraft: ScriptTool {
@@ -287,20 +331,16 @@ private struct ScriptToolEditor: View {
 
     private func applyTool() -> Bool {
         let tool = normalizedDraft
-        guard !tool.name.isEmpty, !tool.extensions.isEmpty else {
-            error = "请输入名称和适用类型"
-            return false
-        }
+        guard !tool.name.isEmpty else { return reject(.name, "请输入名称。") }
+        guard !tool.extensions.isEmpty else { return reject(.extensions, "请输入适用类型。") }
         guard tool.path.hasPrefix("/"), FileManager.default.isExecutableFile(atPath: tool.path),
               (try? tool.executable.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else {
-            error = "请选择可执行文件的绝对路径"
-            return false
+            return reject(.path, "请选择可执行文件的绝对路径。")
         }
         do {
             _ = try ScriptTool.invocation(tool.arguments, urls: [URL(fileURLWithPath: "/tmp/example.txt")])
         } catch {
-            self.error = error.localizedDescription
-            return false
+            return reject(.arguments, error.localizedDescription)
         }
         save(tool)
         draft = tool
