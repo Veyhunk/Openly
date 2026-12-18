@@ -3,7 +3,7 @@
 import AppKit
 
 /// Generate Openly app icon — light + dark variants — at all required sizes
-/// Usage: cd Assets && swift generate_icon.swift && iconutil -c icns AppIcon-light.iconset -o AppIcon.icns && iconutil -c icns AppIcon-dark.iconset -o AppIcon-dark.icns
+/// Usage: cd Assets && swift generate_icon.swift && iconutil -c icns AppIcon-light.iconset -o OpenlyIcon.icns && iconutil -c icns AppIcon-dark.iconset -o AppIcon-dark.icns
 
 let baseDir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().path
 let fm = FileManager.default
@@ -30,14 +30,13 @@ func renderIcon(size: Int, dark: Bool) -> NSImage {
     if dark {
         NSColor(white: 0.16, alpha: 1.0).setFill()
     } else {
-        NSColor.white.setFill()
+        NSColor(srgbRed: 0.10, green: 0.35, blue: 0.78, alpha: 1).setFill()
     }
     bgPath.fill()
 
     // SF Symbol
     let symbolSize = CGFloat(size) * 0.58
     let config = NSImage.SymbolConfiguration(pointSize: symbolSize, weight: .semibold)
-        .applying(NSImage.SymbolConfiguration(hierarchicalColor: dark ? .white : .systemBlue))
 
     guard let symbol = NSImage(systemSymbolName: "arrow.up.forward.app", accessibilityDescription: nil)?
         .withSymbolConfiguration(config) else {
@@ -52,11 +51,18 @@ func renderIcon(size: Int, dark: Bool) -> NSImage {
         height: symbolSize
     )
 
-    // Apply tint color
-    let tint = dark ? NSColor.white : NSColor.systemBlue
-    tint.setFill()
-
-    symbol.draw(in: symRect, from: .zero, operation: .sourceOver, fraction: 1.0)
+    // Apply the tint to the symbol's alpha mask before drawing it over the tile.
+    let tintedSymbol = NSImage(size: symRect.size, flipped: false) { bounds in
+        symbol.draw(in: bounds, from: .zero, operation: .sourceOver, fraction: 1)
+        guard let context = NSGraphicsContext.current?.cgContext else { return false }
+        context.saveGState()
+        context.setBlendMode(.sourceIn)
+        context.setFillColor(NSColor.white.cgColor)
+        context.fill(bounds)
+        context.restoreGState()
+        return true
+    }
+    tintedSymbol.draw(in: symRect, from: .zero, operation: .sourceOver, fraction: 1)
 
     image.unlockFocus()
     return image
@@ -95,7 +101,7 @@ print("""
 
 Done. Now run:
   cd \(baseDir)
-  iconutil -c icns AppIcon-light.iconset -o AppIcon.icns
+  iconutil -c icns AppIcon-light.iconset -o OpenlyIcon.icns
   iconutil -c icns AppIcon-dark.iconset -o AppIcon-dark.icns
-  cp AppIcon*.icns ../Sources/Resources/
+  cp OpenlyIcon.icns AppIcon-dark.icns ../Sources/Resources/
 """)

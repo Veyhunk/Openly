@@ -4,6 +4,7 @@ import json
 import plistlib
 import shutil
 import subprocess
+from tempfile import TemporaryDirectory
 from pathlib import Path
 import sys
 import re
@@ -14,6 +15,40 @@ def atomic_copy(source, target):
     temporary = target.with_name('.' + target.name + '-' + str(uuid.uuid4()))
     shutil.copy2(source, temporary)
     os.replace(temporary, target)
+
+def compile_app_icon(icon, contents, minimum_system_version):
+    catalog = contents / 'Resources' / 'Assets.car'
+    if not shutil.which('xcrun'):
+        catalog.unlink(missing_ok=True)
+        print('Icon Composer: xcrun unavailable. Packaging the macOS bitmap icon.', file=sys.stderr)
+        return None
+
+    env = os.environ.copy()
+    actool = subprocess.run(['xcrun', '--find', 'actool'], env=env, capture_output=True, text=True)
+    full_xcode = Path('/Applications/Xcode.app/Contents/Developer')
+    if actool.returncode and 'DEVELOPER_DIR' not in env and full_xcode.is_dir():
+        env['DEVELOPER_DIR'] = str(full_xcode)
+        actool = subprocess.run(['xcrun', '--find', 'actool'], env=env, capture_output=True, text=True)
+    if actool.returncode:
+        catalog.unlink(missing_ok=True)
+        print('Icon Composer: Xcode actool unavailable. Packaging the macOS bitmap icon.', file=sys.stderr)
+        return None
+
+    with TemporaryDirectory(prefix='openly-icon-') as directory:
+        output = Path(directory)
+        partial_info = output / 'icon-info.plist'
+        subprocess.run(
+            ['xcrun', 'actool', str(icon), '--compile', str(output), '--app-icon', icon.stem,
+             '--platform', 'macosx', '--target-device', 'mac', '--development-region', 'en',
+             '--minimum-deployment-target', minimum_system_version,
+             '--output-partial-info-plist', str(partial_info)],
+            env=env,
+            check=True,
+        )
+        atomic_copy(output / 'Assets.car', catalog)
+        with partial_info.open('rb') as file:
+            return plistlib.load(file).get('CFBundleIconName', icon.stem)
+
 
 root = Path(__file__).resolve().parent.parent
 configuration = sys.argv[1] if len(sys.argv) > 1 else 'release'
@@ -40,10 +75,14 @@ info = {
     'CFBundleName': 'Openly', 'CFBundleDisplayName': 'Openly',
     'CFBundleIdentifier': 'com.openly.app', 'CFBundleExecutable': 'Openly',
     'CFBundlePackageType': 'APPL', 'CFBundleVersion': build, 'CFBundleShortVersionString': version,
-    'CFBundleIconFile': 'AppIcon', 'LSMinimumSystemVersion': '14.0',
+    'CFBundleIconFile': 'OpenlyIcon', 'LSMinimumSystemVersion': '14.0',
     'LSUIElement': True,
     'NSHighResolutionCapable': True, 'NSAppleEventsUsageDescription': 'Openly 根据你的选择将文件或链接打开到指定窗口，或在终端中打开目录和命令。'
 }
+icon_name = compile_app_icon(root / 'Assets/OpenlyIcon.icon', contents, info['LSMinimumSystemVersion'])
+if icon_name:
+    info['CFBundleIconName'] = icon_name
+
 safari_group = os.environ.get('OPENLY_SAFARI_APP_GROUP')
 signing_identity = os.environ.get('OPENLY_SIGNING_IDENTITY') or '-'
 if safari_group:

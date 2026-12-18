@@ -94,7 +94,7 @@ struct OpenlyApp: App {
         let isDark = NSApp.effectiveAppearance.name == .darkAqua
             || NSApp.effectiveAppearance.name == .vibrantDark
 
-        let iconName = isDark ? "AppIcon-dark" : "AppIcon"
+        let iconName = isDark ? "AppIcon-dark" : "OpenlyIcon"
 
         guard let url = ResourceHelper.url(forResource: iconName, withExtension: "icns"),
               let iconImage = NSImage(contentsOf: url) else {

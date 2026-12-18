@@ -34,6 +34,10 @@ needs_build() {
      [ "$(cat "$PROJECT_DIR/.build/openly-signing-identity" 2>/dev/null || true)" != "$OPENLY_SIGNING_IDENTITY" ]; then
     return 0
   fi
+  if find "$PROJECT_DIR/Assets/OpenlyIcon.icon" -type f \
+      -newer "$BUILD_APP/Contents/Info.plist" -print -quit 2>/dev/null | grep . >/dev/null; then
+    return 0
+  fi
   if find "$PROJECT_DIR/Sources" "$PROJECT_DIR/BridgeHost" "$PROJECT_DIR/BrowserExtension" \
       "$PROJECT_DIR/SafariExtension" "$PROJECT_DIR/Package.swift" "$PROJECT_DIR/scripts/package-app.py" \
       "$PROJECT_DIR/scripts/package-browser-extensions.py" \
