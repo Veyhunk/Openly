@@ -1,11 +1,11 @@
 import Cocoa
 
-struct ScriptAction: Codable {
+struct ScriptAction: Codable, Equatable {
     var enabled = false
     var path = ""
     var arguments = ""
 }
-struct MonitorPreferences: Codable {
+struct MonitorPreferences: Codable, Equatable {
     var startupEnabled = false
     var unlockEnabled = false
     var duration: Double = 5

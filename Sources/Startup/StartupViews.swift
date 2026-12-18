@@ -38,28 +38,36 @@ struct StartupSettingsView: View {
                 StartupActionFields(title: "超时后执行", action: $draft.timeoutAction)
             }
 
-            Section {
+        }
+        .formStyle(.grouped)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 0) {
+                Divider()
                 HStack {
                     Button("恢复默认值") { draft = MonitorPreferences() }
                     Spacer()
-                    Button("保存设置") {
-                        draft.duration = draft.duration.isFinite ? min(max(draft.duration, 1), 300) : 5
-                        draft.triggerHoldDuration = draft.triggerHoldDuration.isFinite
-                            ? min(max(draft.triggerHoldDuration, 0.1), 30) : 1
-                        var saved = monitor.settings
-                        saved.startupEnabled = draft.startupEnabled
-                        saved.unlockEnabled = draft.unlockEnabled
-                        saved.duration = draft.duration
-                        saved.triggerHoldDuration = draft.triggerHoldDuration
-                        saved.shiftAction = draft.shiftAction
-                        saved.timeoutAction = draft.timeoutAction
-                        monitor.update(saved)
-                    }
-                    .buttonStyle(.borderedProminent)
+                    Button("应用", action: apply)
+                        .keyboardShortcut(.defaultAction)
+                        .buttonStyle(.borderedProminent)
                 }
+                .padding(12)
             }
+            .background(.bar)
         }
-        .formStyle(.grouped)
+    }
+
+    private func apply() {
+        draft.duration = draft.duration.isFinite ? min(max(draft.duration, 1), 300) : 5
+        draft.triggerHoldDuration = draft.triggerHoldDuration.isFinite
+            ? min(max(draft.triggerHoldDuration, 0.1), 30) : 1
+        var settings = monitor.settings
+        settings.startupEnabled = draft.startupEnabled
+        settings.unlockEnabled = draft.unlockEnabled
+        settings.duration = draft.duration
+        settings.triggerHoldDuration = draft.triggerHoldDuration
+        settings.shiftAction = draft.shiftAction
+        settings.timeoutAction = draft.timeoutAction
+        monitor.update(settings)
     }
 }
 
@@ -122,15 +130,11 @@ struct StartupNoticeSettingsView: View {
             }
 
             Section {
-                HStack {
-                    Button("恢复默认值") { draft = MonitorPreferences() }
-                    Spacer()
-                    Button("保存设置", action: save)
-                        .buttonStyle(.borderedProminent)
-                }
+                Button("恢复默认值") { draft = MonitorPreferences() }
             }
         }
         .formStyle(.grouped)
+        .onChange(of: draft) { applyNoticeChanges() }
     }
 
     private func notice(_ title: String, enabled: Binding<Bool>, message: Binding<String>) -> some View {
@@ -143,7 +147,7 @@ struct StartupNoticeSettingsView: View {
         }
     }
 
-    private func save() {
+    private func applyNoticeChanges() {
         var saved = monitor.settings
         saved.listeningStartNotice = draft.listeningStartNotice
         saved.triggerNotice = draft.triggerNotice
@@ -158,7 +162,7 @@ struct StartupNoticeSettingsView: View {
         saved.customHeight = min(max(draft.customHeight, 76), 600)
         saved.slideInEnabled = draft.slideInEnabled
         saved.midpointFlashEnabled = draft.midpointFlashEnabled
-        monitor.update(saved)
+        monitor.update(saved, endActiveRound: false)
     }
 }
 

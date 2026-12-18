@@ -239,7 +239,7 @@ private struct ScriptToolEditor: View {
             HStack {
                 Spacer()
                 Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("保存", action: saveTool).keyboardShortcut(.defaultAction)
+                Button("应用", action: saveTool).keyboardShortcut(.defaultAction)
             }
         }.padding(18).frame(width: 490)
     }

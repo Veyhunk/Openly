@@ -432,7 +432,7 @@ struct RouteView: View {
                 HStack {
                     Spacer()
                     Button("取消") { itemDetail = nil }.keyboardShortcut(.cancelAction)
-                    Button("保存") {
+                    Button("应用") {
                         guard let requestedCount, requestedCount > 0 else { return }
                         model.setOpeningCount(requestedCount, for: item)
                         itemDetail = nil

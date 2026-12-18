@@ -38,7 +38,7 @@ globalThis.OpenlyListDialog = function (root, { host, list, ignore = false, onSa
   cancel.textContent = '取消';
   cancel.onclick = () => dialog.close();
   const save = document.createElement('button');
-  save.textContent = '保存';
+  save.textContent = '应用';
   buttons.append(cancel, save);
   const add = document.createElement('button');
   add.type = 'button';
@@ -73,7 +73,7 @@ globalThis.OpenlyListDialog = function (root, { host, list, ignore = false, onSa
       dialog.close();
       onSaved?.();
     } catch {
-      error.textContent = '无法保存，请重试。';
+      error.textContent = '无法应用，请重试。';
       save.disabled = false;
     }
   };

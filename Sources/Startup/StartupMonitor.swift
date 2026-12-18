@@ -61,11 +61,12 @@ final class StartupMonitor: NSObject {
         clicks.removeAll()
     }
 
-    func update(_ newSettings: MonitorPreferences) {
-        if listening { endRound("设置已更新，本轮监听结束") }
+    func update(_ newSettings: MonitorPreferences, endActiveRound: Bool = true) {
+        guard newSettings != settings else { return }
+        if listening && endActiveRound { endRound("设置已更新，本轮监听结束") }
         settings = newSettings
         settings.save()
-        NotificationCenter.default.post(name: OpenlyPreferences.didChange, object: nil)
+        if endActiveRound { NotificationCenter.default.post(name: OpenlyPreferences.didChange, object: nil) }
     }
 
     func refreshLogin() {
