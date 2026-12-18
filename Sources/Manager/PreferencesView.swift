@@ -21,9 +21,12 @@ struct GeneralPreferencesView: View {
                 }
             }
             LoginStartupSection()
-            Section("菜单栏") {
+            Section {
                 LabeledContent("菜单栏图标", value: "自动显示")
-                Text("后台运行时可从菜单栏打开 Openly。").font(.caption).foregroundStyle(.secondary)
+            } header: {
+                Text("菜单栏")
+            } footer: {
+                Text("后台运行时可从菜单栏打开 Openly。")
             }
             Section("剪贴板") {
                 LabeledContent("监听状态", value: clipboard.pauseUntil == nil ? "正在监听" : "已暂停")
@@ -118,7 +121,7 @@ struct OpeningPreferencesView: View {
 
     var body: some View {
         Form {
-            Section("打开选择") {
+            Section {
                 Toggle("启用打开接管", isOn: $takeover)
                 Toggle("只有一种打开方式时直接打开", isOn: $single)
                 Toggle("默认使用高级模式", isOn: $advanced)
@@ -126,28 +129,34 @@ struct OpeningPreferencesView: View {
                 Picker("默认视图", selection: $prefs.layout) {
                     ForEach(OpeningLayout.allCases) { Text($0.rawValue).tag($0) }
                 }
-                Text("默认视图仅在高级模式下使用。").font(.caption).foregroundStyle(.secondary)
+            } header: {
+                Text("打开选择")
+            } footer: {
+                Text("默认视图仅在高级模式下使用。")
             }
-            Section("分组") {
+            Section {
                 Toggle("打开项自动分组", isOn: $prefs.autoGroup)
                 Toggle("相同打开请求去重", isOn: $prefs.mergeIdenticalRequests)
-                Text("此设置应用于新收到的请求。").font(.caption).foregroundStyle(.secondary)
-                Text("此设置决定下次打开面板时的初始布局。").font(.caption).foregroundStyle(.secondary)
                 Toggle("松手时移入新分组", isOn: $prefs.createGroupOnDrop)
-                Text("高级模式下，拖到新分组标签出现后，可以在面板空白处松手建组。")
-                    .font(.caption).foregroundStyle(.secondary)
+            } header: {
+                Text("分组")
+            } footer: {
+                Text("新收到的请求按当前设置自动分组和去重。高级模式下，拖到新分组标签出现后，可以在面板空白处松手建组。")
             }
-            Section("打开方式") {
+            Section {
                 Picker("排序", selection: $prefs.order) {
                     ForEach(OpeningOrder.allCases) { Text($0.rawValue).tag($0) }
                 }
                 Toggle("默认 App 始终优先", isOn: $prefs.prioritizeDefaultApp)
-                Text("优先显示当前类型的默认 App。已接管时，使用接管前或后来指定的默认 App。")
-                    .font(.caption).foregroundStyle(.secondary)
-                if prefs.order == .installation {
-                    Text("使用应用包的创建日期估算安装时间。").font(.caption).foregroundStyle(.secondary)
-                }
                 Toggle("记住自定义打开方式", isOn: $prefs.rememberCustom)
+            } header: {
+                Text("打开方式")
+            } footer: {
+                if prefs.order == .installation {
+                    Text("优先显示当前类型的默认 App。已接管时，使用接管前或后来指定的默认 App。安装时间根据应用包的创建日期估算。")
+                } else {
+                    Text("优先显示当前类型的默认 App。已接管时，使用接管前或后来指定的默认 App。")
+                }
             }
         }
         .formStyle(.grouped)
@@ -167,7 +176,10 @@ struct ScriptPreferencesView: View {
         Form {
             Section("执行前编辑") {
                 Toggle("允许编辑本次脚本参数", isOn: $prefs.editArguments)
-                Text("开启后可为每个待打开项目单独调整参数。").font(.caption).foregroundStyle(.secondary)
+                    .controlSize(.small)
+                Text("开启后可为每个待打开项目单独调整参数。")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
             }
             Section("系统工具") {
                 ForEach(ScriptTool.builtIn) { tool in

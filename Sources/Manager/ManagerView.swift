@@ -116,7 +116,6 @@ struct ManagerView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .navigationTitle(store.page == "权限设置" ? "权限" : store.page)
         }
-        .controlSize(.large)
         .toolbar {
             ToolbarItem(placement: .navigation) {
                 Button(sidebarHidden ? "显示侧栏" : "隐藏侧栏", systemImage: "sidebar.left", action: toggleSidebar)
