@@ -20,6 +20,7 @@ struct GeneralPreferencesView: View {
                     Text("退出后台").tag("exit")
                 }
             }
+            LoginStartupSection()
             Section("菜单栏") {
                 LabeledContent("菜单栏图标", value: "自动显示")
                 Text("后台运行时可从菜单栏打开 Openly。").font(.caption).foregroundStyle(.secondary)
@@ -59,6 +60,54 @@ struct GeneralPreferencesView: View {
         }
     }
 
+}
+
+private struct LoginStartupSection: View {
+    private let monitor = StartupMonitor.shared
+    @NativeState private var switching = false
+
+    var body: some View {
+        Section("开机启动") {
+            LabeledContent("登录时启动 Openly", value: loginLabel)
+            HStack {
+                if monitor.loginStatus == .enabled {
+                    Button("关闭登录启动") { monitor.setLogin(false) }
+                } else if monitor.loginStatus != .requiresApproval {
+                    Button("启用登录启动") { monitor.setLogin(true) }
+                }
+                Button("打开登录项设置") {
+                    if let url = URL(string: "x-apple.systempreferences:com.apple.LoginItems-Settings.extension") {
+                        NSWorkspace.shared.open(url)
+                    }
+                }
+                Button("刷新") { monitor.refreshLogin() }
+            }
+            if monitor.legacyPending {
+                Text("检测到旧 ShiftMonitor。启用 Openly 登录启动后，可将监听切换到 Openly。")
+                Button("停用旧监听并切换") {
+                    switching = true
+                    Task {
+                        await monitor.retireLegacy()
+                        switching = false
+                    }
+                }
+                .disabled(switching || monitor.loginStatus != .enabled)
+            }
+            if let message = monitor.loginMessage {
+                Text(message).foregroundStyle(.secondary)
+            }
+        }
+        .onAppear { monitor.refreshLogin() }
+    }
+
+    private var loginLabel: String {
+        switch monitor.loginStatus {
+        case .enabled: "已启用"
+        case .requiresApproval: "等待系统批准"
+        case .notFound: "不可用"
+        default: "未启用"
+        }
+    }
 }
 
 struct OpeningPreferencesView: View {

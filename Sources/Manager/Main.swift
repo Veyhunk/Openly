@@ -26,8 +26,13 @@ struct OpenlyMain {
     var shuttingDown = false
     private var receivedOpen = false
     private let clipboard = ClipboardController.shared
+    private let startup = StartupMonitor.shared
+    private let developerMode = DeveloperMode()
     private var startupWindowTask: Task<Void, Never>?
-    var residentBackground: Bool { OpenlyPreferences.residentBackground }
+    private static let managerFrameKey = "Openly.managerFrame.v2"
+    var residentBackground: Bool {
+        OpenlyPreferences.residentBackground || startup.settings.automaticListening
+    }
     func applicationWillFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
         NotificationCenter.default.addObserver(self, selector: #selector(preferencesChanged), name: OpenlyPreferences.didChange, object: nil)
@@ -58,14 +63,20 @@ struct OpenlyMain {
             _ = try await NSWorkspace.shared.open([url], withApplicationAt: app, configuration: config)
         }
         clipboard.start()
+        startup.start()
         syncSafariTakeoverPreference()
         installMenus()
         configureStatusItem()
         startupWindowTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(150))
             guard !Task.isCancelled, let self, !self.receivedOpen, self.managerWindow == nil else { return }
+            self.startup.applicationStarted()
             self.showManager()
         }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        startup.stop()
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -236,7 +247,24 @@ struct OpenlyMain {
 
     func showManager() {
         if managerWindow == nil {
-            let store = AppStore(); self.store = store; let window = makeWindow(title: "Openly", size: NSSize(width: 1120, height: 760)); window.minSize = NSSize(width: 880, height: 600); window.contentView = NSHostingView(rootView: ManagerView(store: store)); window.delegate = self; managerWindow = window
+            let store = AppStore()
+            self.store = store
+            let visibleFrame = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame
+            let defaultFrame = visibleFrame.map { frame in
+                frame.insetBy(dx: frame.width * 0.175, dy: frame.height * 0.10).integral
+            } ?? NSRect(x: 0, y: 0, width: 900, height: 650)
+            let window = makeWindow(title: "Openly", size: defaultFrame.size)
+            let minimumSize = NSSize(width: min(880, defaultFrame.width), height: min(600, defaultFrame.height))
+            window.minSize = minimumSize
+            window.contentView = NSHostingView(rootView: ManagerView(store: store, developerMode: developerMode))
+            if let value = UserDefaults.standard.string(forKey: Self.managerFrameKey),
+               let savedFrame = restorableManagerFrame(NSRectFromString(value), minimumSize: minimumSize) {
+                window.setFrame(savedFrame, display: false)
+            } else if visibleFrame != nil {
+                window.setFrame(defaultFrame, display: false)
+            }
+            window.delegate = self
+            managerWindow = window
         }
         applyActivationPolicy()
         configureStatusItem()
@@ -247,7 +275,9 @@ struct OpenlyMain {
             guard statusItem == nil else { return }
             let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
             if let button = item.button {
-                button.image = NSImage(systemSymbolName: "arrow.triangle.branch", accessibilityDescription: "Openly")
+                let icon = NSImage(systemSymbolName: "arrow.triangle.branch", accessibilityDescription: "Openly")
+                icon?.isTemplate = true
+                button.image = icon
                 button.target = self
                 button.action = #selector(showStatusMenu(_:))
                 button.sendAction(on: [.leftMouseDown, .rightMouseDown])
@@ -340,6 +370,25 @@ struct OpenlyMain {
         let permissionStatus = missing > 0 ? "有 \(missing) 项待授权" : (unknown ? "待检测" : "已授权")
         item("权限状态：\(permissionStatus)", #selector(showPermissionStatus))
         item("浏览器链接状态：\(BrowserHandlerStatus.current(store: store).label)", #selector(showBrowserLinkStatus))
+        let statusTitle = "启动保护：\(startup.settings.automaticListening ? "正常" : "默认")"
+        let startupStatus = NSMenuItem(title: statusTitle, action: nil, keyEquivalent: "")
+        startupStatus.isEnabled = false
+
+        let statusLabel = NSTextField(labelWithString: statusTitle)
+        statusLabel.font = NSFont.menuFont(ofSize: 0)
+        statusLabel.textColor = .labelColor
+        statusLabel.sizeToFit()
+        let leadingInset: CGFloat = 28 // Align with the title column after the state indicator.
+        let trailingInset: CGFloat = 14
+        let verticalInset: CGFloat = 3
+        statusLabel.setFrameOrigin(NSPoint(x: leadingInset, y: verticalInset))
+        let statusView = NSView(frame: NSRect(x: 0, y: 0,
+            width: statusLabel.frame.width + leadingInset + trailingInset,
+            height: statusLabel.frame.height + 2 * verticalInset))
+        statusView.addSubview(statusLabel)
+        startupStatus.view = statusView
+        menu.addItem(startupStatus)
+        menu.addItem(.separator())
         item("退出", #selector(quitOpenly))
     }
 
@@ -370,12 +419,15 @@ struct OpenlyMain {
     func makeWindow(title: String, size: NSSize) -> NSWindow {
         let w = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         w.title = title; w.isReleasedWhenClosed = false
-        if title == "Openly", let value = UserDefaults.standard.string(forKey: "Openly.managerFrame") {
-            let frame = NSRectFromString(value)
-            if frame.width >= 880, frame.height >= 600, NSScreen.screens.contains(where: { $0.visibleFrame.intersects(frame) }) { w.setFrame(frame, display: false) } else { w.center() }
-        } else { w.center() }
+        w.center()
         return w
     }
+    private func restorableManagerFrame(_ frame: NSRect, minimumSize: NSSize) -> NSRect? {
+        guard frame.width >= minimumSize.width, frame.height >= minimumSize.height,
+              NSScreen.screens.contains(where: { $0.visibleFrame.contains(frame) }) else { return nil }
+        return frame
+    }
+
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         if sender === routeWindow, let router {
             guard !router.busy else { return false }
@@ -404,7 +456,9 @@ struct OpenlyMain {
             routeWindow = nil
         }
         if window === managerWindow {
-            UserDefaults.standard.set(NSStringFromRect(window.frame), forKey: "Openly.managerFrame")
+            developerMode.reset()
+            startup.hideSettings()
+            UserDefaults.standard.set(NSStringFromRect(window.frame), forKey: Self.managerFrameKey)
             managerWindow = nil
             store = nil
             let shouldExit = closeWindowExitOverride == true
@@ -572,11 +626,7 @@ struct OpenlyMain {
         }
     }
     @objc func about() {
-        NSApp.orderFrontStandardAboutPanel(options: [
-            .applicationName: "Openly",
-            .applicationVersion: AppVersion.current,
-            .version: AppVersion.build,
-            .credits: NSAttributedString(string: "为文件和链接选择打开方式")
-        ])
+        showManager()
+        store?.page = "关于 Openly"
     }
 }

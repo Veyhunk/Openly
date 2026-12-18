@@ -1,9 +1,39 @@
 import SwiftUI
 import AppKit
 
+@MainActor
+@Observable
+final class DeveloperMode {
+    private(set) var enabled = false
+    private var versionClicks: [TimeInterval] = []
+
+    func clickVersion() {
+        let now = ProcessInfo.processInfo.systemUptime
+        versionClicks.removeAll { now - $0 > 5 }
+        versionClicks.append(now)
+        let requiredClicks = enabled ? 5 : 10
+        if versionClicks.count == requiredClicks {
+            enabled.toggle()
+            versionClicks.removeAll()
+        }
+    }
+
+    func reset() {
+        enabled = false
+        versionClicks.removeAll()
+    }
+}
+
 struct ManagerView: View {
     @Bindable var store: AppStore
+    let developerMode: DeveloperMode
+    @NativeState private var showReplacementRules = false
     @NativeState private var columnVisibility: NavigationSplitViewVisibility = .all
+
+    private let startup = StartupMonitor.shared
+    private static let startupPages = ["启动设置", "浮层通知", "执行工具"]
+
+    private var showsStartupPages: Bool { startup.revealed || developerMode.enabled }
 
     private var sidebarHidden: Bool { columnVisibility == .detailOnly }
 
@@ -26,6 +56,16 @@ struct ManagerView: View {
                 Section("剪贴板") {
                     Label("剪贴板传送门", systemImage: "clipboard").tag("剪贴板传送门")
                     Label("文本替换", systemImage: "text.badge.checkmark").tag("文本替换")
+                    if developerMode.enabled {
+                        Label("自定义替换", systemImage: "slider.horizontal.3").tag("自定义替换")
+                    }
+                }
+                if showsStartupPages {
+                    Section("按启动执行") {
+                        Label("启动设置", systemImage: "shield").tag("启动设置")
+                        Label("浮层通知", systemImage: "rectangle.on.rectangle").tag("浮层通知")
+                        Label("执行工具", systemImage: "bolt").tag("执行工具")
+                    }
                 }
                 Section("工具") {
                     Label("脚本工具", systemImage: "terminal").tag("脚本工具")
@@ -42,13 +82,22 @@ struct ManagerView: View {
                 switch store.page {
                 case "通用": GeneralPreferencesView(store: store)
                 case "剪贴板传送门": ClipboardPortalPreferences()
-                case "文本替换": ClipboardReplacementPreferences()
+                case "文本替换", "自定义替换":
+                    ClipboardReplacementPreferences(developerModeEnabled: developerMode.enabled,
+                                                    isEditingRules: $showReplacementRules)
                 case "后缀管理": SuffixSettingsView(store: store)
                 case "脚本工具": ScriptPreferencesView()
                 case "浏览器接管": BrowserTakeoverSettingsView(store: store)
                 case "权限设置": PermissionSettingsView(store: store)
                 case "检查文件": FileCheckView()
-                case "关于 Openly": AboutSettingsView()
+                case "关于 Openly":
+                    AboutSettingsView(developerMode: developerMode) {
+                        startup.clickAboutIcon()
+                        if startup.revealed { columnVisibility = .all }
+                    }
+                case "启动设置" where showsStartupPages: StartupSettingsView(monitor: startup)
+                case "浮层通知" where showsStartupPages: StartupNoticeSettingsView(monitor: startup)
+                case "执行工具" where showsStartupPages: StartupToolsView(monitor: startup)
                 default: OpeningPreferencesView()
                 }
                 if store.page == "后缀管理" {
@@ -80,7 +129,24 @@ struct ManagerView: View {
             }
         }
         .task { await store.refresh() }
-        .onChange(of: store.page) { OpenlyPreferences.settingsPane = store.page }
+        .onChange(of: developerMode.enabled) {
+            if developerMode.enabled {
+                columnVisibility = .all
+            } else {
+                startup.hideSettings()
+            }
+        }
+        .onChange(of: store.page) {
+            if store.page == "自定义替换" {
+                store.page = "文本替换"
+                showReplacementRules = true
+            } else if !Self.startupPages.contains(store.page) {
+                OpenlyPreferences.settingsPane = store.page
+            }
+        }
+        .sheet(isPresented: $showReplacementRules) {
+            ClipboardReplacementRulesSheet(draft: ClipboardController.shared.configuration.rules)
+        }
         .sheet(isPresented: $store.showPlan, onDismiss: {
             if store.presentResultsAfterPlan {
                 store.presentResultsAfterPlan = false
@@ -95,18 +161,37 @@ struct ManagerView: View {
 }
 
 private struct AboutSettingsView: View {
+    let developerMode: DeveloperMode
+    var activate: () -> Void
+
+    private var versionLabel: String { "版本 \(AppVersion.current)（构建 \(AppVersion.build)）" }
+
     var body: some View {
         VStack(spacing: 10) {
-            Image(nsImage: NSApp.applicationIconImage)
-                .resizable()
-                .scaledToFit()
-                .frame(width: 96, height: 96)
-                .accessibilityHidden(true)
+            Button(action: activate) {
+                Image(nsImage: NSApp.applicationIconImage)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 96, height: 96)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Openly 图标")
             Text("Openly")
                 .font(.largeTitle.weight(.semibold))
-            Text("版本 \(AppVersion.current)（构建 \(AppVersion.build)）")
+            Button(versionLabel, action: developerMode.clickVersion)
+                .buttonStyle(.plain)
                 .monospacedDigit()
-                .textSelection(.enabled)
+                .contextMenu {
+                    Button("复制版本信息") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(versionLabel, forType: .string)
+                    }
+                }
+            if developerMode.enabled {
+                Text("开发模式已启用")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             Text("为文件和链接选择打开方式")
                 .foregroundStyle(.secondary)
         }

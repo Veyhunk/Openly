@@ -93,9 +93,10 @@ struct ClipboardPortalPreferences: View {
 }
 
 struct ClipboardReplacementPreferences: View {
+    let developerModeEnabled: Bool
+    @Binding var isEditingRules: Bool
     @ObservedObject private var controller = ClipboardController.shared
     @NativeState private var clickTimes: [TimeInterval] = []
-    @NativeState private var isEditingRules = false
 
     var body: some View {
         Form {
@@ -137,11 +138,13 @@ struct ClipboardReplacementPreferences: View {
                 Text("常见信息保护")
                     .onTapGesture(perform: registerRulesClick)
             }
+            if developerModeEnabled {
+                Section {
+                    Button("自定义替换") { isEditingRules = true }
+                }
+            }
         }
         .formStyle(.grouped)
-        .sheet(isPresented: $isEditingRules) {
-            ClipboardReplacementRulesSheet(draft: controller.configuration.rules)
-        }
         .onDisappear { clickTimes.removeAll() }
     }
 
@@ -163,7 +166,7 @@ struct ClipboardReplacementPreferences: View {
     }
 }
 
-private struct ClipboardReplacementRulesSheet: View {
+struct ClipboardReplacementRulesSheet: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var controller = ClipboardController.shared
     @NativeState var draft: [ClipboardRule]
