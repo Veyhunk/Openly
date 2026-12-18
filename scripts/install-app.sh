@@ -29,6 +29,7 @@ printf 'OPENLY_INSTALL_PATH=%s\n' "$INSTALL_APP"
 
 needs_build() {
   [ "$FORCE_BUILD" -eq 1 ] && return 0
+  [ -n "${OPENLY_ICON_BUILD_DIR:-}" ] && return 0
   [ -x "$BUILD_BINARY" ] || return 0
   if [ -n "${OPENLY_SIGNING_IDENTITY:-}" ] &&
      [ "$(cat "$PROJECT_DIR/.build/openly-signing-identity" 2>/dev/null || true)" != "$OPENLY_SIGNING_IDENTITY" ]; then
@@ -118,6 +119,15 @@ rm -rf "$INSTALL_APP"
 mv "$TEMP_APP" "$INSTALL_APP"
 printf 'OPENLY_APP_REPLACED=true\n'
 
+refresh_openly_icon() {
+  # ditto preserves old directory timestamps, which can leave the previous icon cached.
+  touch "$INSTALL_APP" "$INSTALL_APP/Contents" "$INSTALL_APP/Contents/Info.plist"
+  local lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+  if [ -x "$lsregister" ]; then
+    "$lsregister" -f "$INSTALL_APP" || printf 'OPENLY_ICON_REGISTRATION=failed\n' >&2
+  fi
+}
+
 bundle_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$INSTALL_APP/Contents/Info.plist" 2>/dev/null || true)"
 version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$INSTALL_APP/Contents/Info.plist" 2>/dev/null || true)"
 build="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$INSTALL_APP/Contents/Info.plist" 2>/dev/null || true)"
@@ -126,14 +136,19 @@ printf 'OPENLY_INSTALLED_VERSION=%s\n' "$version"
 printf 'OPENLY_INSTALLED_BUILD=%s\n' "$build"
 
 if [ "$NO_LAUNCH" -eq 1 ]; then
+  refresh_openly_icon
   printf 'OPENLY_LAUNCH_ACTION=skipped\nOPENLY_PROCESS_STATUS=not_started\nOPENLY_MANUAL_PERMISSION_CHECK_REQUIRED=true\nOPENLY_PERMISSION_MESSAGE=请手动确认 Openly 的辅助功能权限；Chrome Profile 还需确认完全磁盘访问权限。\nOPENLY_INSTALL_STATUS=ok\n'
   exit 0
 fi
 
 printf 'OPENLY_LAUNCH_ACTION=start\n'
 open "$INSTALL_APP"
-sleep 1
+for attempt in 1 2 3 4 5; do
+  sleep 1
+  if pgrep -f "$INSTALL_APP/Contents" >/dev/null 2>&1; then break; fi
+done
 if pgrep -f "$INSTALL_APP/Contents" >/dev/null 2>&1; then
+  refresh_openly_icon
   printf 'OPENLY_PROCESS_STATUS=running\nOPENLY_MANUAL_PERMISSION_CHECK_REQUIRED=true\nOPENLY_PERMISSION_MESSAGE=请手动确认 Openly 的辅助功能权限；Chrome Profile 还需确认完全磁盘访问权限。\nOPENLY_INSTALL_STATUS=ok\n'
 else
   printf 'OPENLY_PROCESS_STATUS=missing\nOPENLY_INSTALL_STATUS=failed\nOPENLY_ERROR=launch_process_not_found\n'

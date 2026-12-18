@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Create and sign the Openly application bundle."""
 import json
+import hashlib
 import plistlib
 import shutil
 import subprocess
@@ -16,8 +17,48 @@ def atomic_copy(source, target):
     shutil.copy2(source, temporary)
     os.replace(temporary, target)
 
+def copy_app_icon(build_dir, catalog, icon_name):
+    compiled_catalog = build_dir / 'Assets.car'
+    partial_info = build_dir / 'icon-info.plist'
+    if not compiled_catalog.is_file() or not compiled_catalog.stat().st_size or not partial_info.is_file():
+        raise SystemExit('图标编译产物需要包含非空的 Assets.car 和 icon-info.plist。')
+    with partial_info.open('rb') as file:
+        metadata = plistlib.load(file)
+    if metadata.get('CFBundleIconName', icon_name) != icon_name:
+        raise SystemExit(f'图标编译产物与 {icon_name} 不匹配。')
+    atomic_copy(compiled_catalog, catalog)
+    return icon_name
+
+
+def icon_source_digest(icon):
+    checksum = hashlib.sha256()
+    for path in sorted(icon.rglob('*')):
+        if path.is_file() and path.name != '.DS_Store':
+            checksum.update(path.relative_to(icon).as_posix().encode() + b'\0')
+            checksum.update(hashlib.sha256(path.read_bytes()).digest())
+    return checksum.hexdigest()
+
+
 def compile_app_icon(icon, contents, minimum_system_version):
     catalog = contents / 'Resources' / 'Assets.car'
+    cache = contents.parent.parent / 'compiled-openly-icon'
+    cache_seed = cache / 'source.sha256'
+    source_digest = icon_source_digest(icon)
+    external_build = os.environ.get('OPENLY_ICON_BUILD_DIR')
+    if external_build:
+        source = Path(external_build).expanduser().resolve()
+        name = copy_app_icon(source, catalog, icon.stem)
+        cache.mkdir(parents=True, exist_ok=True)
+        if source != cache.resolve():
+            atomic_copy(source / 'Assets.car', cache / 'Assets.car')
+            atomic_copy(source / 'icon-info.plist', cache / 'icon-info.plist')
+        cache_seed.write_text(source_digest + '\n')
+        return name
+
+    if (cache_seed.is_file() and cache_seed.read_text().strip() == source_digest
+            and (cache / 'Assets.car').is_file() and (cache / 'icon-info.plist').is_file()):
+        return copy_app_icon(cache, catalog, icon.stem)
+
     if not shutil.which('xcrun'):
         catalog.unlink(missing_ok=True)
         print('Icon Composer: xcrun unavailable. Packaging the macOS bitmap icon.', file=sys.stderr)
@@ -45,17 +86,23 @@ def compile_app_icon(icon, contents, minimum_system_version):
             env=env,
             check=True,
         )
-        atomic_copy(output / 'Assets.car', catalog)
-        with partial_info.open('rb') as file:
-            return plistlib.load(file).get('CFBundleIconName', icon.stem)
+        return copy_app_icon(output, catalog, icon.stem)
 
 
 root = Path(__file__).resolve().parent.parent
 configuration = sys.argv[1] if len(sys.argv) > 1 else 'release'
 if configuration not in ('debug', 'release'):
     raise SystemExit('Configuration must be debug or release')
-subprocess.run(['swift', 'build', '-c', configuration], cwd=root, check=True)
-bin_dir = Path(subprocess.check_output(['swift', 'build', '-c', configuration, '--show-bin-path'], cwd=root, text=True).strip())
+# The default Swift Build engine can link with the deployment target as the SDK
+# version. Use the native engine so the app adopts the installed SDK appearance.
+sdk_path = subprocess.check_output(
+    ['xcrun', '--sdk', 'macosx', '--show-sdk-path'], text=True,
+).strip()
+build_command = ['swift', 'build', '--build-system', 'native', '-c', configuration, '--sdk', sdk_path]
+subprocess.run(build_command, cwd=root, check=True)
+bin_dir = Path(subprocess.check_output(
+    [*build_command, '--show-bin-path'], cwd=root, text=True,
+).strip())
 app = root / '.build' / 'Openly.app'
 helpers = app / 'Contents' / 'Helpers'
 if helpers.exists():
