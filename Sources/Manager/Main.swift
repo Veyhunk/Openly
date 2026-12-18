@@ -6,6 +6,9 @@ import UniformTypeIdentifiers
 @main
 struct OpenlyMain {
     @MainActor static func main() {
+        if CommandLine.arguments.dropFirst().elementsEqual([OpenlyPermissionService.probeArgument]) {
+            exit(OpenlyPermissionService.inputMonitoringGranted ? 0 : 1)
+        }
         let app = NSApplication.shared
         let delegate = OpenlyDelegate()
         app.delegate = delegate
@@ -413,7 +416,7 @@ struct OpenlyMain {
         menu.addItem(pauseItem)
         menu.addItem(.separator())
         let permissions = OpenlyPermissionKind.allCases.map { OpenlyPermissionService.state(for: $0) }
-        let pending = permissions.filter { $0 == .missing }.count + (CGPreflightListenEventAccess() ? 0 : 1)
+        let pending = permissions.filter { $0 == .missing }.count + (OpenlyPermissionService.inputMonitoringGranted ? 0 : 1)
         let terminalStatus = clipboard.configuration.portal && clipboard.configuration.command
             ? OpenlyPermissionService.automationStatus(for: OpenlyPermissionService.terminalID) : "已授权"
         let missing = pending + (["待授权", "未授权"].contains(terminalStatus) ? 1 : 0)

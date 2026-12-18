@@ -5,6 +5,7 @@ import CoreGraphics
 struct PermissionSettingsView: View {
     @Bindable var store: AppStore
     @NativeState private var permissions = PermissionSnapshot()
+    @NativeState private var refreshID = 0
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -33,7 +34,9 @@ struct PermissionSettingsView: View {
                 } header: {
                     Text("应用权限")
                 } footer: {
-                    if !permissions.inputMonitoring {
+                    if permissions.inputMonitoring && !permissions.processHasAccess {
+                        Text("系统已授权。请退出并重新打开 Openly，让输入监控生效。")
+                    } else if !permissions.inputMonitoring {
                         Text("若系统设置已开启输入监控但仍显示未授权，请退出并重新打开 Openly。更新后若仍然如此，请移除旧条目，再添加当前的 Openly。")
                     }
                 }
@@ -50,15 +53,23 @@ struct PermissionSettingsView: View {
                 }
             }
         }
-        .onAppear { permissions = PermissionSnapshot() }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+        .task(id: refreshID) {
             permissions = PermissionSnapshot()
+            do { try await Task.sleep(for: .milliseconds(250)) }
+            catch { return }
+            let freshGrant = await OpenlyPermissionService.freshInputMonitoringGrant()
+            guard !Task.isCancelled else { return }
+            permissions.processHasAccess = OpenlyPermissionService.inputMonitoringGranted
+            permissions.freshGrant = freshGrant
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            refreshID += 1
         }
         .navigationTitle("权限")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button("刷新检测", systemImage: "arrow.clockwise") {
-                    permissions = PermissionSnapshot()
+                    refreshID += 1
                 }
             }
         }
@@ -133,7 +144,9 @@ private struct PermissionSnapshot {
     let states = Dictionary(uniqueKeysWithValues: OpenlyPermissionKind.allCases.map {
         ($0, OpenlyPermissionService.state(for: $0))
     })
-    let inputMonitoring = CGPreflightListenEventAccess()
+    var processHasAccess = OpenlyPermissionService.inputMonitoringGranted
+    var freshGrant: Bool?
+    var inputMonitoring: Bool { freshGrant ?? processHasAccess }
 
     var needsAppAuthorization: Bool {
         !inputMonitoring || states.values.contains { $0 != .granted }

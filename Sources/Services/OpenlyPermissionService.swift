@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import Carbon
+import IOKit.hid
 
 enum OpenlyPermissionKind: String, CaseIterable, Identifiable, Sendable {
     case fullDiskAccess
@@ -37,6 +38,36 @@ enum OpenlyPermissionState: Equatable, Sendable {
 
 @MainActor
 enum OpenlyPermissionService {
+    static let probeArgument = "--check-input-monitoring"
+
+    // A running process can retain the preflight result from before the user granted access.
+    static func freshInputMonitoringGrant() async -> Bool? {
+        guard let executable = Bundle.main.executableURL else { return nil }
+        let argument = probeArgument
+        return await Task.detached(priority: .userInitiated) {
+            let process = Process()
+            process.executableURL = executable
+            process.arguments = [argument]
+            do { try process.run() }
+            catch { return nil as Bool? }
+            process.waitUntilExit()
+            guard process.terminationReason == .exit else { return nil }
+            switch process.terminationStatus {
+            case 0: return true
+            case 1: return false
+            default: return nil
+            }
+        }.value
+    }
+
+    static var inputMonitoringGranted: Bool {
+        switch IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) {
+        case kIOHIDAccessTypeGranted: return true
+        case kIOHIDAccessTypeDenied: return false
+        default: return CGPreflightListenEventAccess()
+        }
+    }
+
     static let chromiumIDs = ExtensionBrowser.allCases.map(\.rawValue)
 
     static func state(for kind: OpenlyPermissionKind) -> OpenlyPermissionState {

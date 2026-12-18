@@ -67,7 +67,7 @@ final class StartupMonitor: NSObject {
     }
 
     func openInputMonitoringSettings() {
-        if !CGPreflightListenEventAccess() { _ = CGRequestListenEventAccess() }
+        if !OpenlyPermissionService.inputMonitoringGranted { _ = CGRequestListenEventAccess() }
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent") {
             NSWorkspace.shared.open(url)
         }
@@ -106,8 +106,13 @@ final class StartupMonitor: NSObject {
     func begin(_ reason: String = "手动", noticeDelay: TimeInterval = 0) {
         guard !locked else { return }
         endRound()
-        guard CGPreflightListenEventAccess(), installTap() else {
+        guard OpenlyPermissionService.inputMonitoringGranted else {
             report("无法监听 Shift，请在系统设置中允许 Openly 输入监控")
+            return
+        }
+
+        guard installTap() else {
+            report("输入监控已授权，但监听启动失败，请重新打开 Openly 后重试")
             return
         }
 
@@ -159,7 +164,7 @@ final class StartupMonitor: NSObject {
 
     @objc private func poll() {
         guard listening else { return }
-        guard CGPreflightListenEventAccess(), let tap, CGEvent.tapIsEnabled(tap: tap) else {
+        guard OpenlyPermissionService.inputMonitoringGranted, let tap, CGEvent.tapIsEnabled(tap: tap) else {
             endRound("输入监听中断，本轮监听结束")
             return
         }
