@@ -94,7 +94,7 @@ struct ClipboardPortalPreferences: View {
 
 struct ClipboardReplacementPreferences: View {
     let developerModeEnabled: Bool
-    @Binding var isEditingRules: Bool
+    let openRules: () -> Void
     @ObservedObject private var controller = ClipboardController.shared
     @NativeState private var clickTimes: [TimeInterval] = []
 
@@ -140,7 +140,7 @@ struct ClipboardReplacementPreferences: View {
             }
             if developerModeEnabled {
                 Section {
-                    Button("自定义替换") { isEditingRules = true }
+                    Button("自定义替换", action: openRules)
                 }
             }
         }
@@ -154,7 +154,7 @@ struct ClipboardReplacementPreferences: View {
         clickTimes.append(now)
         if clickTimes.count == 10 {
             clickTimes.removeAll()
-            isEditingRules = true
+            openRules()
         }
     }
 
@@ -166,65 +166,72 @@ struct ClipboardReplacementPreferences: View {
     }
 }
 
-struct ClipboardReplacementRulesSheet: View {
-    @Environment(\.dismiss) private var dismiss
+struct ClipboardReplacementRulesPage: View {
     @ObservedObject private var controller = ClipboardController.shared
-    @NativeState var draft: [ClipboardRule]
+    @Binding var pendingRules: [ClipboardRule]?
     @NativeState private var sample = ""
     @NativeState private var result = ""
 
+    private var draft: Binding<[ClipboardRule]> {
+        Binding(get: { pendingRules ?? controller.configuration.rules },
+                set: { pendingRules = $0 })
+    }
+
     var body: some View {
-        VStack(spacing: 0) {
-            Form {
-                Section("替换规则") {
-                    ForEach($draft) { $rule in
-                        let id = rule.id
-                        ClipboardReplacementRuleEditor(
-                            rule: $rule,
-                            canMoveUp: draft.first?.id != id,
-                            canMoveDown: draft.last?.id != id,
-                            move: { move(id, offset: $0) },
-                            remove: { draft.removeAll { $0.id == id } }
-                        )
-                    }
-                    Button("新增规则", systemImage: "plus") { draft.append(.empty) }
+        Form {
+            Section("替换规则") {
+                ForEach(draft) { $rule in
+                    let id = rule.id
+                    ClipboardReplacementRuleEditor(
+                        rule: $rule,
+                        canMoveUp: draft.wrappedValue.first?.id != id,
+                        canMoveDown: draft.wrappedValue.last?.id != id,
+                        move: { move(id, offset: $0) },
+                        remove: { draft.wrappedValue.removeAll { $0.id == id } }
+                    )
                 }
-                Section("替换测试") {
-                    TextField("输入", text: $sample, axis: .vertical)
-                    Button("运行测试") {
-                        let preview = controller.replacementPreview(sample, rules: draft)
-                        if let error = preview.error {
-                            result = preview.output == sample ? error : error + "\n\n" + preview.output
-                        } else {
-                            result = preview.output
-                        }
-                    }
-                    Text(result).textSelection(.enabled)
-                }
+                Button("新增规则", systemImage: "plus") { draft.wrappedValue.append(.empty) }
             }
-            .formStyle(.grouped)
-
-            Divider()
-
-            HStack {
-                Spacer()
-                Button("取消", role: .cancel) { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-                Button("保存") {
-                    controller.configuration.rules = draft
-                    dismiss()
+            Section("替换测试") {
+                TextField("输入", text: $sample, axis: .vertical)
+                Button("运行测试") {
+                    let preview = controller.replacementPreview(sample, rules: draft.wrappedValue)
+                    if let error = preview.error {
+                        result = preview.output == sample ? error : error + "\n\n" + preview.output
+                    } else {
+                        result = preview.output
+                    }
                 }
-                .keyboardShortcut(.defaultAction)
+                Text(result).textSelection(.enabled)
             }
-            .padding(16)
         }
-        .frame(width: 560, height: 460)
+        .formStyle(.grouped)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 0) {
+                Divider()
+                HStack {
+                    Button("还原更改") { pendingRules = nil }
+                    Spacer()
+                    Button("应用") {
+                        if let pendingRules { controller.configuration.rules = pendingRules }
+                        pendingRules = nil
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
+                }
+                .disabled(draft.wrappedValue == controller.configuration.rules)
+                .padding(12)
+            }
+            .background(.bar)
+        }
     }
 
     private func move(_ id: UUID, offset: Int) {
-        guard let index = draft.firstIndex(where: { $0.id == id }),
-              draft.indices.contains(index + offset) else { return }
-        draft.swapAt(index, index + offset)
+        var rules = draft.wrappedValue
+        guard let index = rules.firstIndex(where: { $0.id == id }),
+              rules.indices.contains(index + offset) else { return }
+        rules.swapAt(index, index + offset)
+        pendingRules = rules
     }
 }
 

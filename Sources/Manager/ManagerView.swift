@@ -27,7 +27,7 @@ final class DeveloperMode {
 struct ManagerView: View {
     @Bindable var store: AppStore
     let developerMode: DeveloperMode
-    @NativeState private var showReplacementRules = false
+    @NativeState private var replacementRuleDraft: [ClipboardRule]?
     @NativeState private var columnVisibility: NavigationSplitViewVisibility = .all
 
     private let startup = StartupMonitor.shared
@@ -82,9 +82,12 @@ struct ManagerView: View {
                 switch store.page {
                 case "通用": GeneralPreferencesView(store: store)
                 case "剪贴板传送门": ClipboardPortalPreferences()
-                case "文本替换", "自定义替换":
-                    ClipboardReplacementPreferences(developerModeEnabled: developerMode.enabled,
-                                                    isEditingRules: $showReplacementRules)
+                case "文本替换":
+                    ClipboardReplacementPreferences(developerModeEnabled: developerMode.enabled) {
+                        store.page = "自定义替换"
+                    }
+                case "自定义替换":
+                    ClipboardReplacementRulesPage(pendingRules: $replacementRuleDraft)
                 case "后缀管理": SuffixSettingsView(store: store)
                 case "脚本工具": ScriptPreferencesView()
                 case "浏览器接管": BrowserTakeoverSettingsView(store: store)
@@ -138,15 +141,12 @@ struct ManagerView: View {
         }
         .onChange(of: store.page) {
             if store.page == "自定义替换" {
-                store.page = "文本替换"
-                showReplacementRules = true
+                OpenlyPreferences.settingsPane = "文本替换"
             } else if !Self.startupPages.contains(store.page) {
                 OpenlyPreferences.settingsPane = store.page
             }
         }
-        .sheet(isPresented: $showReplacementRules) {
-            ClipboardReplacementRulesSheet(draft: ClipboardController.shared.configuration.rules)
-        }
+        .onChange(of: store.configurationRevision) { replacementRuleDraft = nil }
         .sheet(isPresented: $store.showPlan, onDismiss: {
             if store.presentResultsAfterPlan {
                 store.presentResultsAfterPlan = false
