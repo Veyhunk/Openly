@@ -11,6 +11,7 @@ struct GeneralPreferencesView: View {
     @NativeState private var resident = OpenlyPreferences.residentBackground
     @NativeState private var close = OpenlyPreferences.closeWindowBehavior
     @NativeState private var menuBarIcon = OpenlyPreferences.menuBarIconStyle
+    @NativeState private var showMenuBarIcon = OpenlyPreferences.menuBarIconVisible
 
     var body: some View {
         Form {
@@ -26,9 +27,11 @@ struct GeneralPreferencesView: View {
             Section("启动窗口") {
                 Toggle("开机启动时不显示窗口", isOn: $hideWindowAtLogin)
                 Toggle("图标启动时不显示窗口", isOn: $hideWindowOnIconLaunch)
+                    .disabled(!showMenuBarIcon)
             }
             LoginStartupSection()
             Section {
+                Toggle("在菜单栏中显示 Openly", isOn: $showMenuBarIcon)
                 HStack(spacing: 12) {
                     ForEach(MenuBarIconStyle.allCases, id: \.self) { style in
                         let selected = menuBarIcon == style
@@ -55,10 +58,11 @@ struct GeneralPreferencesView: View {
                         .accessibilityAddTraits(selected ? .isSelected : [])
                     }
                 }
+                .disabled(!showMenuBarIcon)
             } header: {
                 Text("菜单栏图标")
             } footer: {
-                Text("后台运行时可从菜单栏打开 Openly。")
+                Text(showMenuBarIcon ? "后台运行时可从菜单栏打开 Openly。" : "菜单栏图标已隐藏。再次打开 Openly 即可进入偏好设置。")
             }
             Section("剪贴板") {
                 LabeledContent("监听状态", value: clipboard.pauseUntil == nil ? "正在监听" : "已暂停")
@@ -82,7 +86,9 @@ struct GeneralPreferencesView: View {
         .onChange(of: resident) { OpenlyPreferences.residentBackground = resident }
         .onChange(of: close) { OpenlyPreferences.closeWindowBehavior = close }
         .onChange(of: menuBarIcon) { OpenlyPreferences.menuBarIconStyle = menuBarIcon }
+        .onChange(of: showMenuBarIcon) { OpenlyPreferences.menuBarIconVisible = showMenuBarIcon }
         .onChange(of: store.configurationRevision) {
+            showMenuBarIcon = OpenlyPreferences.menuBarIconVisible
             hideWindowAtLogin = OpenlyPreferences.hideWindowAtLogin
             hideWindowOnIconLaunch = OpenlyPreferences.hideWindowOnIconLaunch
             dock = OpenlyPreferences.dockIconVisible

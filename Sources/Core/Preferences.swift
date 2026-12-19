@@ -4,6 +4,7 @@ enum MenuBarIconStyle: String, CaseIterable {
     case current
     case applicationMark
     case framedApplicationMark
+    case openFrame
 }
 
 @MainActor
@@ -33,6 +34,13 @@ enum OpenlyPreferences {
     static var dockIconVisible: Bool {
         get { value("Openly.dockIconVisible", default: true) }
         set { defaults.set(newValue, forKey: "Openly.dockIconVisible"); notify() }
+    }
+    static var menuBarIconVisible: Bool {
+        get { value("Openly.menuBarIconVisible", default: true) }
+        set {
+            defaults.set(newValue, forKey: "Openly.menuBarIconVisible")
+            notify()
+        }
     }
     static var menuBarIconStyle: MenuBarIconStyle {
         get {

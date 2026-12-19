@@ -6,6 +6,7 @@ struct ConfigurationBackup: Codable {
     var hideWindowAtLogin: Bool?
     var hideWindowOnIconLaunch: Bool?
     var dockIconVisible: Bool
+    var menuBarIconVisible: Bool?
     var residentBackground: Bool
     var lightweightDelaySeconds = 0.0
     var closeWindowBehavior: String
@@ -22,6 +23,7 @@ struct ConfigurationBackup: Codable {
         hideWindowAtLogin = OpenlyPreferences.hideWindowAtLogin
         hideWindowOnIconLaunch = OpenlyPreferences.hideWindowOnIconLaunch
         dockIconVisible = OpenlyPreferences.dockIconVisible
+        menuBarIconVisible = OpenlyPreferences.menuBarIconVisible
         residentBackground = OpenlyPreferences.residentBackground
         closeWindowBehavior = OpenlyPreferences.closeWindowBehavior
         takeoverEnabled = OpenlyPreferences.takeoverEnabled
@@ -47,6 +49,7 @@ struct ConfigurationBackup: Codable {
         if let hideWindowAtLogin { OpenlyPreferences.hideWindowAtLogin = hideWindowAtLogin }
         if let hideWindowOnIconLaunch { OpenlyPreferences.hideWindowOnIconLaunch = hideWindowOnIconLaunch }
         OpenlyPreferences.dockIconVisible = dockIconVisible
+        if let menuBarIconVisible { OpenlyPreferences.menuBarIconVisible = menuBarIconVisible }
         OpenlyPreferences.residentBackground = residentBackground
         OpenlyPreferences.closeWindowBehavior = closeWindowBehavior
         OpenlyPreferences.takeoverEnabled = takeoverEnabled

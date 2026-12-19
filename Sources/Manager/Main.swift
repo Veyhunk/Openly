@@ -114,7 +114,7 @@ private final class StartupProtectionMenuView: NSView {
             guard let self, !self.receivedOpen, self.managerWindow == nil else { return }
             let hideWindow = switch self.launchTrigger {
             case .login: OpenlyPreferences.hideWindowAtLogin
-            case .directLaunch: OpenlyPreferences.hideWindowOnIconLaunch
+            case .directLaunch: OpenlyPreferences.menuBarIconVisible && OpenlyPreferences.hideWindowOnIconLaunch
             default: false
             }
             if hideWindow {
@@ -134,9 +134,7 @@ private final class StartupProtectionMenuView: NSView {
     private func refreshApplicationIcon() {
         guard let store else { return }
         // LaunchServices may refresh the bundle icon after the process has already started.
-        let icon = NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)
-        NSApp.applicationIconImage = icon
-        store.applicationIcon = icon
+        store.applicationIcon = NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -144,7 +142,7 @@ private final class StartupProtectionMenuView: NSView {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if managerWindow == nil, routeWindow != nil {
+        if OpenlyPreferences.menuBarIconVisible, managerWindow == nil, routeWindow != nil {
             showChooser()
             return false
         }
@@ -350,7 +348,7 @@ private final class StartupProtectionMenuView: NSView {
         managerWindow?.makeKeyAndOrderFront(nil); NSApp.activate()
     }
     func configureStatusItem() {
-        if residentBackground || waitingForManagerAfterHiddenLaunch {
+        if OpenlyPreferences.menuBarIconVisible && (residentBackground || waitingForManagerAfterHiddenLaunch) {
             let icon = OpenlyPreferences.menuBarIconStyle.image
             if let statusItem {
                 statusItem.button?.image = icon

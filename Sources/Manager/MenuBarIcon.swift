@@ -7,6 +7,7 @@ extension MenuBarIconStyle {
         case .current: "当前图标"
         case .applicationMark: "应用图标（无边框）"
         case .framedApplicationMark: "应用图标（含边框）"
+        case .openFrame: "跃出（AG2）"
         }
     }
 
@@ -15,6 +16,7 @@ extension MenuBarIconStyle {
         case .current: Self.branchImage
         case .applicationMark: Self.arrowImage
         case .framedApplicationMark: Self.framedImage
+        case .openFrame: Self.openFrameImage
         }
     }
 
@@ -27,10 +29,45 @@ extension MenuBarIconStyle {
     private static let arrowImage = makeApplicationImage(framed: false)
     private static let framedImage = makeApplicationImage(framed: true)
 
+    private static let openFrameImage: NSImage = {
+        let image = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { _ in
+            NSColor.black.setStroke()
+            let frame = NSBezierPath()
+            frame.move(to: NSPoint(x: 7, y: 2.5))
+            frame.line(to: NSPoint(x: 5, y: 2.5))
+            frame.curve(to: NSPoint(x: 2.5, y: 5), controlPoint1: NSPoint(x: 3.4, y: 2.5),
+                        controlPoint2: NSPoint(x: 2.5, y: 3.4))
+            frame.line(to: NSPoint(x: 2.5, y: 13))
+            frame.curve(to: NSPoint(x: 5, y: 15.5), controlPoint1: NSPoint(x: 2.5, y: 14.6),
+                        controlPoint2: NSPoint(x: 3.4, y: 15.5))
+            frame.line(to: NSPoint(x: 13, y: 15.5))
+            frame.curve(to: NSPoint(x: 15.5, y: 13), controlPoint1: NSPoint(x: 14.6, y: 15.5),
+                        controlPoint2: NSPoint(x: 15.5, y: 14.6))
+            frame.line(to: NSPoint(x: 15.5, y: 11))
+            frame.lineCapStyle = .round
+            frame.lineWidth = 1.75
+            frame.stroke()
+
+            let arrow = NSBezierPath()
+            arrow.move(to: NSPoint(x: 7, y: 11))
+            arrow.line(to: NSPoint(x: 15.5, y: 2.5))
+            arrow.move(to: NSPoint(x: 10.5, y: 2.5))
+            arrow.line(to: NSPoint(x: 15.5, y: 2.5))
+            arrow.line(to: NSPoint(x: 15.5, y: 7.5))
+            arrow.lineWidth = 2
+            arrow.lineCapStyle = .round
+            arrow.lineJoinStyle = .round
+            arrow.stroke()
+            return true
+        }
+        image.isTemplate = true
+        image.accessibilityDescription = "Openly"
+        return image
+    }()
+
     private static func makeApplicationImage(framed: Bool) -> NSImage {
         let image = NSImage(size: NSSize(width: 16, height: 16), flipped: true) { _ in
             NSColor.black.setStroke()
-            // OpenlyMark.svg foreground paths, fitted to the menu bar.
             if framed {
                 let border = NSBezierPath(
                     roundedRect: NSRect(x: 1.5, y: 1.5, width: 13, height: 13),
