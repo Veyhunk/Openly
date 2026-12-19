@@ -1,0 +1,23 @@
+{
+  "fill": {
+    "solid": "srgb:0.16000,0.42000,0.85000,1.00000"
+  },
+  "groups": [
+    {
+      "layers": [
+        {
+          "image-name": "Frame.svg",
+          "name": "Frame"
+        },
+        {
+          "image-name": "Arrow.svg",
+          "name": "Arrow"
+        }
+      ],
+      "lighting": "individual"
+    }
+  ],
+  "supported-platforms": {
+    "squares": "shared"
+  }
+}

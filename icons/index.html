@@ -1,0 +1,522 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Openly · macOS 图标候选</title>
+  <style>
+    :root { --primary-color:#1747a0; --ink:#182341; --muted:#52617b; --rule:#cbd5e5; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:#eef2f8; color:var(--ink); font:16px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif; }
+    button, input, select, textarea { font-family:inherit; font-size:inherit; }
+    main { width:min(100% - 3em, 69em); margin:auto; padding:3.75em 0 3em; }
+    .intro { display:flex; justify-content:space-between; align-items:end; gap:1.5em; padding-bottom:1.5em; border-bottom:1px solid var(--rule); }
+    h1,h2,p { margin:0; }
+    h1 { line-height:1.06; letter-spacing:-.055em; }
+    h1 span { font-size:1.35em; }
+    .intro p { color:var(--muted); margin-top:.75em; }
+    nav { display:flex; flex-wrap:wrap; gap:.35em; }
+    nav a { color:var(--primary-color); text-decoration:none; border:1px solid var(--rule); border-radius:.35em; padding:.35em .55em; }
+    nav a:hover { background:#dce8fc; }
+    a:focus-visible { outline:2px solid var(--primary-color); outline-offset:.18em; }
+    article { display:grid; grid-template-columns:minmax(10em, .9fr) minmax(0, 2.6fr); gap:1.5em; padding:1.3em 0; border-bottom:1px solid var(--rule); scroll-margin-top:1em; }
+    article header { align-self:center; padding:.5em .6em .5em 0; }
+    h2 { letter-spacing:-.035em; }
+    .number { font-size:.62em; margin-right:.65em; color:var(--primary-color); font-variant-numeric:tabular-nums; }
+    article p { color:var(--muted); margin-top:.55em; }
+    .previews { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.65em; }
+    .sample { padding:.7em .75em .75em; border-radius:.7em; display:grid; gap:.45em; }
+    .light { background:#fff; color:#222e48; }
+    .dark { background:#1c2433; color:#f1f5ff; }
+    .sample-label { font-weight:650; }
+    .app-icons { min-width:0; display:flex; justify-content:center; align-items:end; gap:.8em; padding:0 .25em .25em; }
+    img { display:block; }
+    .large { width:min(8em,72%); height:auto; min-width:0; }
+    .small-icons { display:grid; justify-items:center; gap:.45em; padding-bottom:.32em; }
+    .small { width:2em; }
+    .tiny { width:1em; }
+    .menu-bar { height:1.75em; display:flex; align-items:center; justify-content:space-between; border-radius:.3em; padding:0 .6em; }
+    .light .menu-bar { background:#e9eef8; color:#182235; }
+    .dark .menu-bar { background:#323d51; color:#f4f7ff; }
+    .menu-bar span:first-child { font-size:.75em; }
+    .menu-symbol { width:1.125em; height:1.125em; display:inline-flex; }
+    .menu-symbol svg { width:100%; height:100%; }
+    @media (max-width:680px) {
+      main { width:calc(100% - 1.5em); padding-top:1.6em; }
+      .intro { display:block; }
+      nav { margin-top:1em; }
+      article { grid-template-columns:minmax(0,1fr); gap:.35em; }
+      .sample { padding:.5em; }
+      .app-icons { gap:.3em; padding-inline:0; }
+    }
+
+    .glass-intro { padding:1.45em 0 .8em; }
+    .glass-intro p { color:var(--muted); max-width:54em; margin:.45em 0 .75em; }
+    .glass-row h3 { margin:0; font-size:1.45em; line-height:1.2; }
+    .asset-links a { color:var(--primary-color); margin-right:.55em; }
+    .glass-large { width:min(8em, 72%); min-width:0; }
+    .glass-small { width:2em; }
+    .glass-tiny { width:1em; }
+    .glass-row .app-icons svg { display:block; width:100%; height:auto; }
+    .glass-row .light .app-icons { color:#fff; }
+    .glass-row .dark .app-icons { color:#dce6fa; }
+    .glass-base { fill:#296bd9; }
+    .glass-boundary { stroke:#738098; stroke-width:1; stroke-dasharray:3 3; }
+    .original-title { margin-top:1.6em; }
+
+    .ag-section { padding:1.5em 0; border-bottom:1px solid var(--rule); }
+    .ag-intro { max-width:49em; margin:.45em 0 1em; color:var(--muted); }
+    .ag-gallery { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:.65em; list-style:none; margin:0; padding:0; }
+    .ag-card { display:grid; grid-template-rows:auto 1fr auto auto auto; min-width:0; gap:.46em; padding:.72em; background:#fff; border-radius:.7em; }
+    .ag-card h3 { margin:0; line-height:1.25; }
+    .ag-card h3 span { font-size:.85em; color:var(--primary-color); }
+    .ag-card p { color:var(--muted); }
+    .ag-card a { color:var(--primary-color); justify-self:start; }
+    .ag-stage { display:grid; justify-items:center; background:#f1f5fd; border-radius:.5em; overflow:hidden; }
+    .ag-large { width:min(100%,9em); height:auto; }
+    .ag-dock { width:100%; display:flex; justify-content:center; align-items:center; gap:.5em; background:#1c2433; padding:.25em .5em; }
+    .ag-small { width:2em; }
+    .ag-tiny { width:1em; }
+    .ag-menu { display:grid; grid-template-columns:1fr 1fr; border-radius:.35em; overflow:hidden; }
+    .ag-menu span { display:grid; justify-content:center; align-items:center; min-height:1.65em; }
+    .ag-menu .light { background:#e9eef8; }
+    .ag-menu svg { width:1.05em; height:1.05em; }
+    @media (max-width:1000px) { .ag-gallery { grid-template-columns:repeat(3,minmax(0,1fr)); } }
+    @media (max-width:680px) { .ag-gallery { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+  </style>
+</head>
+<body>
+  <main>
+    <header class="intro">
+      <div>
+        <h1><span>Openly</span> 图标候选</h1>
+        <p>并排比较日间、夜间、32／16 点缩略图和菜单栏效果。</p>
+      </div>
+    </header>
+
+
+
+    <section class="ag-section" aria-labelledby="ag-title">
+      <h2 id="ag-title">A 原型收边 · 液态玻璃变体</h2>
+      <p class="ag-intro">五款沿用 A 的框口、箭头和留白。大图比较整枚图标的玻璃质感，深色条用于检查缩略图对比度。实际玻璃光效和 Dark 外观由 Icon Composer 与 macOS 渲染。</p>
+      <ol class="ag-gallery">
+          <li class="ag-card" id="ag1">
+            <h3><span>AG1</span> 清透</h3>
+            <p>冷白边缘，框口透出底色，箭头保留亮度。</p>
+            <div class="ag-stage">
+              <img class="ag-large" src="launch-glass/ag/ag1/material-preview.svg" alt="AG1 清透玻璃效果">
+              <div class="ag-dock" aria-label="深色桌面与小尺寸">
+                <img class="ag-small" src="launch-glass/ag/ag1/material-preview.svg" alt="32 点">
+                <img class="ag-tiny" src="launch-glass/ag/ag1/material-preview.svg" alt="16 点">
+              </div>
+            </div>
+            <div class="ag-menu" aria-label="日间与夜间菜单栏模板">
+              <span class="light"><svg viewBox="20 20 88 88" aria-hidden="true"><path d="M54 32H44Q32 32 32 44V82Q32 96 46 96H82Q96 96 96 82V74" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><path d="M54 74 95 33M72 33h23v23" fill="none" stroke="currentColor" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="dark"><svg viewBox="20 20 88 88" aria-hidden="true"><path d="M54 32H44Q32 32 32 44V82Q32 96 46 96H82Q96 96 96 82V74" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><path d="M54 74 95 33M72 33h23v23" fill="none" stroke="currentColor" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+            </div>
+            <a href="launch-glass/ag/ag1/Openly-AG1.icon/icon.json">分层配置</a>
+          </li>
+          <li class="ag-card" id="ag2">
+            <h3><span>AG2</span> 磨砂</h3>
+            <p>柔化反光，整枚图标像一块轻磨砂玻璃。</p>
+            <div class="ag-stage">
+              <img class="ag-large" src="launch-glass/ag/ag2/material-preview.svg" alt="AG2 磨砂玻璃效果">
+              <div class="ag-dock" aria-label="深色桌面与小尺寸">
+                <img class="ag-small" src="launch-glass/ag/ag2/material-preview.svg" alt="32 点">
+                <img class="ag-tiny" src="launch-glass/ag/ag2/material-preview.svg" alt="16 点">
+              </div>
+            </div>
+            <div class="ag-menu" aria-label="日间与夜间菜单栏模板">
+              <span class="light"><svg viewBox="20 20 88 88" aria-hidden="true"><path d="M54 32H44Q32 32 32 44V82Q32 96 46 96H82Q96 96 96 82V74" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><path d="M54 74 95 33M72 33h23v23" fill="none" stroke="currentColor" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="dark"><svg viewBox="20 20 88 88" aria-hidden="true"><path d="M54 32H44Q32 32 32 44V82Q32 96 46 96H82Q96 96 96 82V74" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><path d="M54 74 95 33M72 33h23v23" fill="none" stroke="currentColor" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+            </div>
+            <a href="launch-glass/ag/ag2/Openly-AG2.icon/icon.json">分层配置</a>
+          </li>
+          <li class="ag-card" id="ag3">
+            <h3><span>AG3</span> 厚玻璃</h3>
+            <p>清晰亮边与深蓝侧壁，强调玻璃厚度。</p>
+            <div class="ag-stage">
+              <img class="ag-large" src="launch-glass/ag/ag3/material-preview.svg" alt="AG3 厚玻璃玻璃效果">
+              <div class="ag-dock" aria-label="深色桌面与小尺寸">
+                <img class="ag-small" src="launch-glass/ag/ag3/material-preview.svg" alt="32 点">
+                <img class="ag-tiny" src="launch-glass/ag/ag3/material-preview.svg" alt="16 点">
+              </div>
+            </div>
+            <div class="ag-menu" aria-label="日间与夜间菜单栏模板">
+              <span class="light"><svg viewBox="20 20 88 88" aria-hidden="true"><path d="M54 32H44Q32 32 32 44V82Q32 96 46 96H82Q96 96 96 82V74" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><path d="M54 74 95 33M72 33h23v23" fill="none" stroke="currentColor" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="dark"><svg viewBox="20 20 88 88" aria-hidden="true"><path d="M54 32H44Q32 32 32 44V82Q32 96 46 96H82Q96 96 96 82V74" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><path d="M54 74 95 33M72 33h23v23" fill="none" stroke="currentColor" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+            </div>
+            <a href="launch-glass/ag/ag3/Openly-AG3.icon/icon.json">分层配置</a>
+          </li>
+          <li class="ag-card" id="ag4">
+            <h3><span>AG4</span> 双层</h3>
+            <p>框口偏透，箭头像较亮的一层覆在上方。</p>
+            <div class="ag-stage">
+              <img class="ag-large" src="launch-glass/ag/ag4/material-preview.svg" alt="AG4 双层玻璃效果">
+              <div class="ag-dock" aria-label="深色桌面与小尺寸">
+                <img class="ag-small" src="launch-glass/ag/ag4/material-preview.svg" alt="32 点">
+                <img class="ag-tiny" src="launch-glass/ag/ag4/material-preview.svg" alt="16 点">
+              </div>
+            </div>
+            <div class="ag-menu" aria-label="日间与夜间菜单栏模板">
+              <span class="light"><svg viewBox="20 20 88 88" aria-hidden="true"><path d="M54 32H44Q32 32 32 44V82Q32 96 46 96H82Q96 96 96 82V74" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><path d="M54 74 95 33M72 33h23v23" fill="none" stroke="currentColor" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="dark"><svg viewBox="20 20 88 88" aria-hidden="true"><path d="M54 32H44Q32 32 32 44V82Q32 96 46 96H82Q96 96 96 82V74" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><path d="M54 74 95 33M72 33h23v23" fill="none" stroke="currentColor" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+            </div>
+            <a href="launch-glass/ag/ag4/Openly-AG4.icon/icon.json">分层配置</a>
+          </li>
+          <li class="ag-card" id="ag5">
+            <h3><span>AG5</span> 蓝晶</h3>
+            <p>框口和箭头都保留蓝色透光，边缘用窄高光勾勒。</p>
+            <div class="ag-stage">
+              <img class="ag-large" src="launch-glass/ag/ag5/material-preview.svg" alt="AG5 蓝晶玻璃效果">
+              <div class="ag-dock" aria-label="深色桌面与小尺寸">
+                <img class="ag-small" src="launch-glass/ag/ag5/material-preview.svg" alt="32 点">
+                <img class="ag-tiny" src="launch-glass/ag/ag5/material-preview.svg" alt="16 点">
+              </div>
+            </div>
+            <div class="ag-menu" aria-label="日间与夜间菜单栏模板">
+              <span class="light"><svg viewBox="20 20 88 88" aria-hidden="true"><path d="M54 32H44Q32 32 32 44V82Q32 96 46 96H82Q96 96 96 82V74" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><path d="M54 74 95 33M72 33h23v23" fill="none" stroke="currentColor" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="dark"><svg viewBox="20 20 88 88" aria-hidden="true"><path d="M54 32H44Q32 32 32 44V82Q32 96 46 96H82Q96 96 96 82V74" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><path d="M54 74 95 33M72 33h23v23" fill="none" stroke="currentColor" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+            </div>
+            <a href="launch-glass/ag/ag5/Openly-AG5.icon/icon.json">分层配置</a>
+          </li>
+      </ol>
+    </section>
+
+    <section aria-labelledby="glass-title">
+      <header class="glass-intro">
+        <h2 id="glass-title">跃出 · Liquid Glass 分层候选</h2>
+        <p>采用 1024 × 1024 分层画布。这组前景统一收在距画布四边至少 200 px 的设计安全区内。模板背景铺满画布，外轮廓由 macOS 裁切。</p>
+        <p>右栏只展示深色桌面上的轮廓。Dark 背景和玻璃光效由 Icon Composer 与 macOS 渲染。</p>
+        <nav aria-label="跳到跃出变体">
+          <a href="#glass-a">A 原型收边</a>
+          <a href="#glass-b">B 重笔画</a>
+          <a href="#glass-c">C 双层框口</a>
+          <a href="#glass-d">D 方肩框口</a>
+          <a href="#glass-e">E 短框长箭</a>
+        </nav>
+      </header>
+        <article id="glass-a" class="glass-row">
+          <header>
+            <h3><span class="number">A</span>原型收边</h3>
+            <p>保持原版的断口和圆角。箭头收回安全区，框与箭头保持清晰间隙。</p>
+            <p class="asset-links"><a href="launch-glass/a/Openly-A.icon/icon.json">分层配置</a> <a href="launch-glass/a/menu-template.svg">菜单栏模板</a></p>
+          </header>
+          <div class="previews">
+            <section class="sample light" aria-label="默认外观 · 构图">
+              <div class="sample-label">默认外观 · 构图</div>
+              <div class="app-icons" role="img" aria-label="原型收边 · 大图、32 点与 16 点">
+                <span class="glass-large"><svg viewBox="0 0 128 128" aria-hidden="true"><rect class="glass-base" x="9" y="9" width="110" height="110" rx="26"/><path d="M54 32H44Q32 32 32 44V82Q32 96 46 96H82Q96 96 96 82V74" fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="M54 74 95 33M72 33h23v23" fill="none" stroke="currentColor" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                <div class="small-icons">
+                  <span class="glass-small"><svg viewBox="0 0 128 128" aria-hidden="true"><rect class="glass-base" x="9" y="9" width="110" height="110" rx="26"/><path d="M54 32H44Q32 32 32 44V82Q32 96 46 96H82Q96 96 96 82V74" fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="M54 74 95 33M72 33h23v23" fill="none" stroke="currentColor" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="glass-tiny"><svg viewBox="0 0 128 128" aria-hidden="true"><rect class="glass-base" x="9" y="9" width="110" height="110" rx="26"/><path d="M54 32H44Q32 32 32 44V82Q32 96 46 96H82Q96 96 96 82V74" fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="M54 74 95 33M72 33h23v23" fill="none" stroke="currentColor" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                </div>
+              </div>
+              <div class="menu-bar"><span>菜单栏</span><span class="menu-symbol" role="img" aria-label="原型收边菜单栏图标"><svg xmlns="http://www.w3.org/2000/svg" viewBox="20 20 88 88" width="24" height="24" aria-hidden="true"><path d="M54 32H44Q32 32 32 44V82Q32 96 46 96H82Q96 96 96 82V74" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><path d="M54 74 95 33M72 33h23v23" fill="none" stroke="currentColor" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></svg></span></div>
+            </section>
+            <section class="sample dark" aria-label="深色桌面 · 轮廓">
+              <div class="sample-label">深色桌面 · 轮廓</div>
+              <div class="app-icons" role="img" aria-label="原型收边 · 大图、32 点与 16 点">
+                <span class="glass-large"><svg viewBox="0 0 128 128" aria-hidden="true"><rect class="glass-boundary" x="9" y="9" width="110" height="110" rx="26" fill="none"/><path d="M54 32H44Q32 32 32 44V82Q32 96 46 96H82Q96 96 96 82V74" fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="M54 74 95 33M72 33h23v23" fill="none" stroke="currentColor" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                <div class="small-icons">
+                  <span class="glass-small"><svg viewBox="0 0 128 128" aria-hidden="true"><rect class="glass-boundary" x="9" y="9" width="110" height="110" rx="26" fill="none"/><path d="M54 32H44Q32 32 32 44V82Q32 96 46 96H82Q96 96 96 82V74" fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="M54 74 95 33M72 33h23v23" fill="none" stroke="currentColor" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="glass-tiny"><svg viewBox="0 0 128 128" aria-hidden="true"><rect class="glass-boundary" x="9" y="9" width="110" height="110" rx="26" fill="none"/><path d="M54 32H44Q32 32 32 44V82Q32 96 46 96H82Q96 96 96 82V74" fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="M54 74 95 33M72 33h23v23" fill="none" stroke="currentColor" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                </div>
+              </div>
+              <div class="menu-bar"><span>菜单栏</span><span class="menu-symbol" role="img" aria-label="原型收边菜单栏图标"><svg xmlns="http://www.w3.org/2000/svg" viewBox="20 20 88 88" width="24" height="24" aria-hidden="true"><path d="M54 32H44Q32 32 32 44V82Q32 96 46 96H82Q96 96 96 82V74" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><path d="M54 74 95 33M72 33h23v23" fill="none" stroke="currentColor" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></svg></span></div>
+            </section>
+          </div>
+        </article>
+        <article id="glass-b" class="glass-row">
+          <header>
+            <h3><span class="number">B</span>重笔画</h3>
+            <p>加厚框和箭头，缩短框口，上下两笔的重心更集中。</p>
+            <p class="asset-links"><a href="launch-glass/b/Openly-B.icon/icon.json">分层配置</a> <a href="launch-glass/b/menu-template.svg">菜单栏模板</a></p>
+          </header>
+          <div class="previews">
+            <section class="sample light" aria-label="默认外观 · 构图">
+              <div class="sample-label">默认外观 · 构图</div>
+              <div class="app-icons" role="img" aria-label="重笔画 · 大图、32 点与 16 点">
+                <span class="glass-large"><svg viewBox="0 0 128 128" aria-hidden="true"><rect class="glass-base" x="9" y="9" width="110" height="110" rx="26"/><path d="M51 34H44Q34 34 34 44V82Q34 94 46 94H82Q94 94 94 82V76" fill="none" stroke="currentColor" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/><path d="M53 75 94 34M73 34h21v21" fill="none" stroke="currentColor" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                <div class="small-icons">
+                  <span class="glass-small"><svg viewBox="0 0 128 128" aria-hidden="true"><rect class="glass-base" x="9" y="9" width="110" height="110" rx="26"/><path d="M51 34H44Q34 34 34 44V82Q34 94 46 94H82Q94 94 94 82V76" fill="none" stroke="currentColor" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/><path d="M53 75 94 34M73 34h21v21" fill="none" stroke="currentColor" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="glass-tiny"><svg viewBox="0 0 128 128" aria-hidden="true"><rect class="glass-base" x="9" y="9" width="110" height="110" rx="26"/><path d="M51 34H44Q34 34 34 44V82Q34 94 46 94H82Q94 94 94 82V76" fill="none" stroke="currentColor" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/><path d="M53 75 94 34M73 34h21v21" fill="none" stroke="currentColor" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                </div>
+              </div>
+              <div class="menu-bar"><span>菜单栏</span><span class="menu-symbol" role="img" aria-label="重笔画菜单栏图标"><svg xmlns="http://www.w3.org/2000/svg" viewBox="20 20 88 88" width="24" height="24" aria-hidden="true"><path d="M51 34H44Q34 34 34 44V82Q34 94 46 94H82Q94 94 94 82V76" fill="none" stroke="currentColor" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/><path d="M53 75 94 34M73 34h21v21" fill="none" stroke="currentColor" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/></svg></span></div>
+            </section>
+            <section class="sample dark" aria-label="深色桌面 · 轮廓">
+              <div class="sample-label">深色桌面 · 轮廓</div>
+              <div class="app-icons" role="img" aria-label="重笔画 · 大图、32 点与 16 点">
+                <span class="glass-large"><svg viewBox="0 0 128 128" aria-hidden="true"><rect class="glass-boundary" x="9" y="9" width="110" height="110" rx="26" fill="none"/><path d="M51 34H44Q34 34 34 44V82Q34 94 46 94H82Q94 94 94 82V76" fill="none" stroke="currentColor" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/><path d="M53 75 94 34M73 34h21v21" fill="none" stroke="currentColor" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                <div class="small-icons">
+                  <span class="glass-small"><svg viewBox="0 0 128 128" aria-hidden="true"><rect class="glass-boundary" x="9" y="9" width="110" height="110" rx="26" fill="none"/><path d="M51 34H44Q34 34 34 44V82Q34 94 46 94H82Q94 94 94 82V76" fill="none" stroke="currentColor" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/><path d="M53 75 94 34M73 34h21v21" fill="none" stroke="currentColor" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="glass-tiny"><svg viewBox="0 0 128 128" aria-hidden="true"><rect class="glass-boundary" x="9" y="9" width="110" height="110" rx="26" fill="none"/><path d="M51 34H44Q34 34 34 44V82Q34 94 46 94H82Q94 94 94 82V76" fill="none" stroke="currentColor" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/><path d="M53 75 94 34M73 34h21v21" fill="none" stroke="currentColor" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                </div>
+              </div>
+              <div class="menu-bar"><span>菜单栏</span><span class="menu-symbol" role="img" aria-label="重笔画菜单栏图标"><svg xmlns="http://www.w3.org/2000/svg" viewBox="20 20 88 88" width="24" height="24" aria-hidden="true"><path d="M51 34H44Q34 34 34 44V82Q34 94 46 94H82Q94 94 94 82V76" fill="none" stroke="currentColor" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/><path d="M53 75 94 34M73 34h21v21" fill="none" stroke="currentColor" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/></svg></span></div>
+            </section>
+          </div>
+        </article>
+        <article id="glass-c" class="glass-row">
+          <header>
+            <h3><span class="number">C</span>双层框口</h3>
+            <p>内框向左下收紧，箭头独立置于右上，拉开两个玻璃层的距离。</p>
+            <p class="asset-links"><a href="launch-glass/c/Openly-C.icon/icon.json">分层配置</a> <a href="launch-glass/c/menu-template.svg">菜单栏模板</a></p>
+          </header>
+          <div class="previews">
+            <section class="sample light" aria-label="默认外观 · 构图">
+              <div class="sample-label">默认外观 · 构图</div>
+              <div class="app-icons" role="img" aria-label="双层框口 · 大图、32 点与 16 点">
+                <span class="glass-large"><svg viewBox="0 0 128 128" aria-hidden="true"><rect class="glass-base" x="9" y="9" width="110" height="110" rx="26"/><path d="M58 42H42Q32 42 32 52V84Q32 94 42 94H74Q84 94 84 84V72" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><path d="M54 74 95 33M73 33h22v22" fill="none" stroke="currentColor" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                <div class="small-icons">
+                  <span class="glass-small"><svg viewBox="0 0 128 128" aria-hidden="true"><rect class="glass-base" x="9" y="9" width="110" height="110" rx="26"/><path d="M58 42H42Q32 42 32 52V84Q32 94 42 94H74Q84 94 84 84V72" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><path d="M54 74 95 33M73 33h22v22" fill="none" stroke="currentColor" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="glass-tiny"><svg viewBox="0 0 128 128" aria-hidden="true"><rect class="glass-base" x="9" y="9" width="110" height="110" rx="26"/><path d="M58 42H42Q32 42 32 52V84Q32 94 42 94H74Q84 94 84 84V72" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><path d="M54 74 95 33M73 33h22v22" fill="none" stroke="currentColor" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                </div>
+              </div>
+              <div class="menu-bar"><span>菜单栏</span><span class="menu-symbol" role="img" aria-label="双层框口菜单栏图标"><svg xmlns="http://www.w3.org/2000/svg" viewBox="20 20 88 88" width="24" height="24" aria-hidden="true"><path d="M58 42H42Q32 42 32 52V84Q32 94 42 94H74Q84 94 84 84V72" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><path d="M54 74 95 33M73 33h22v22" fill="none" stroke="currentColor" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></svg></span></div>
+            </section>
+            <section class="sample dark" aria-label="深色桌面 · 轮廓">
+              <div class="sample-label">深色桌面 · 轮廓</div>
+              <div class="app-icons" role="img" aria-label="双层框口 · 大图、32 点与 16 点">
+                <span class="glass-large"><svg viewBox="0 0 128 128" aria-hidden="true"><rect class="glass-boundary" x="9" y="9" width="110" height="110" rx="26" fill="none"/><path d="M58 42H42Q32 42 32 52V84Q32 94 42 94H74Q84 94 84 84V72" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><path d="M54 74 95 33M73 33h22v22" fill="none" stroke="currentColor" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                <div class="small-icons">
+                  <span class="glass-small"><svg viewBox="0 0 128 128" aria-hidden="true"><rect class="glass-boundary" x="9" y="9" width="110" height="110" rx="26" fill="none"/><path d="M58 42H42Q32 42 32 52V84Q32 94 42 94H74Q84 94 84 84V72" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><path d="M54 74 95 33M73 33h22v22" fill="none" stroke="currentColor" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="glass-tiny"><svg viewBox="0 0 128 128" aria-hidden="true"><rect class="glass-boundary" x="9" y="9" width="110" height="110" rx="26" fill="none"/><path d="M58 42H42Q32 42 32 52V84Q32 94 42 94H74Q84 94 84 84V72" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><path d="M54 74 95 33M73 33h22v22" fill="none" stroke="currentColor" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                </div>
+              </div>
+              <div class="menu-bar"><span>菜单栏</span><span class="menu-symbol" role="img" aria-label="双层框口菜单栏图标"><svg xmlns="http://www.w3.org/2000/svg" viewBox="20 20 88 88" width="24" height="24" aria-hidden="true"><path d="M58 42H42Q32 42 32 52V84Q32 94 42 94H74Q84 94 84 84V72" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><path d="M54 74 95 33M73 33h22v22" fill="none" stroke="currentColor" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></svg></span></div>
+            </section>
+          </div>
+        </article>
+        <article id="glass-d" class="glass-row">
+          <header>
+            <h3><span class="number">D</span>方肩框口</h3>
+            <p>缩小框的圆角，配一支略长的箭头，保留利落的方肩轮廓。</p>
+            <p class="asset-links"><a href="launch-glass/d/Openly-D.icon/icon.json">分层配置</a> <a href="launch-glass/d/menu-template.svg">菜单栏模板</a></p>
+          </header>
+          <div class="previews">
+            <section class="sample light" aria-label="默认外观 · 构图">
+              <div class="sample-label">默认外观 · 构图</div>
+              <div class="app-icons" role="img" aria-label="方肩框口 · 大图、32 点与 16 点">
+                <span class="glass-large"><svg viewBox="0 0 128 128" aria-hidden="true"><rect class="glass-base" x="9" y="9" width="110" height="110" rx="26"/><path d="M56 32H39Q32 32 32 39V89Q32 96 39 96H89Q96 96 96 89V72" fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="M49 79 95 33M71 33h24v24" fill="none" stroke="currentColor" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                <div class="small-icons">
+                  <span class="glass-small"><svg viewBox="0 0 128 128" aria-hidden="true"><rect class="glass-base" x="9" y="9" width="110" height="110" rx="26"/><path d="M56 32H39Q32 32 32 39V89Q32 96 39 96H89Q96 96 96 89V72" fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="M49 79 95 33M71 33h24v24" fill="none" stroke="currentColor" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="glass-tiny"><svg viewBox="0 0 128 128" aria-hidden="true"><rect class="glass-base" x="9" y="9" width="110" height="110" rx="26"/><path d="M56 32H39Q32 32 32 39V89Q32 96 39 96H89Q96 96 96 89V72" fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="M49 79 95 33M71 33h24v24" fill="none" stroke="currentColor" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                </div>
+              </div>
+              <div class="menu-bar"><span>菜单栏</span><span class="menu-symbol" role="img" aria-label="方肩框口菜单栏图标"><svg xmlns="http://www.w3.org/2000/svg" viewBox="20 20 88 88" width="24" height="24" aria-hidden="true"><path d="M56 32H39Q32 32 32 39V89Q32 96 39 96H89Q96 96 96 89V72" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><path d="M49 79 95 33M71 33h24v24" fill="none" stroke="currentColor" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></svg></span></div>
+            </section>
+            <section class="sample dark" aria-label="深色桌面 · 轮廓">
+              <div class="sample-label">深色桌面 · 轮廓</div>
+              <div class="app-icons" role="img" aria-label="方肩框口 · 大图、32 点与 16 点">
+                <span class="glass-large"><svg viewBox="0 0 128 128" aria-hidden="true"><rect class="glass-boundary" x="9" y="9" width="110" height="110" rx="26" fill="none"/><path d="M56 32H39Q32 32 32 39V89Q32 96 39 96H89Q96 96 96 89V72" fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="M49 79 95 33M71 33h24v24" fill="none" stroke="currentColor" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                <div class="small-icons">
+                  <span class="glass-small"><svg viewBox="0 0 128 128" aria-hidden="true"><rect class="glass-boundary" x="9" y="9" width="110" height="110" rx="26" fill="none"/><path d="M56 32H39Q32 32 32 39V89Q32 96 39 96H89Q96 96 96 89V72" fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="M49 79 95 33M71 33h24v24" fill="none" stroke="currentColor" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="glass-tiny"><svg viewBox="0 0 128 128" aria-hidden="true"><rect class="glass-boundary" x="9" y="9" width="110" height="110" rx="26" fill="none"/><path d="M56 32H39Q32 32 32 39V89Q32 96 39 96H89Q96 96 96 89V72" fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="M49 79 95 33M71 33h24v24" fill="none" stroke="currentColor" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                </div>
+              </div>
+              <div class="menu-bar"><span>菜单栏</span><span class="menu-symbol" role="img" aria-label="方肩框口菜单栏图标"><svg xmlns="http://www.w3.org/2000/svg" viewBox="20 20 88 88" width="24" height="24" aria-hidden="true"><path d="M56 32H39Q32 32 32 39V89Q32 96 39 96H89Q96 96 96 89V72" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><path d="M49 79 95 33M71 33h24v24" fill="none" stroke="currentColor" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></svg></span></div>
+            </section>
+          </div>
+        </article>
+        <article id="glass-e" class="glass-row">
+          <header>
+            <h3><span class="number">E</span>短框长箭</h3>
+            <p>去掉顶部和右侧短边，以大弧形托住长箭头，突出打开方向。</p>
+            <p class="asset-links"><a href="launch-glass/e/Openly-E.icon/icon.json">分层配置</a> <a href="launch-glass/e/menu-template.svg">菜单栏模板</a></p>
+          </header>
+          <div class="previews">
+            <section class="sample light" aria-label="默认外观 · 构图">
+              <div class="sample-label">默认外观 · 构图</div>
+              <div class="app-icons" role="img" aria-label="短框长箭 · 大图、32 点与 16 点">
+                <span class="glass-large"><svg viewBox="0 0 128 128" aria-hidden="true"><rect class="glass-base" x="9" y="9" width="110" height="110" rx="26"/><path d="M32 48V77Q32 96 51 96H80" fill="none" stroke="currentColor" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/><path d="M47 81 95 33M69 33h26v26" fill="none" stroke="currentColor" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                <div class="small-icons">
+                  <span class="glass-small"><svg viewBox="0 0 128 128" aria-hidden="true"><rect class="glass-base" x="9" y="9" width="110" height="110" rx="26"/><path d="M32 48V77Q32 96 51 96H80" fill="none" stroke="currentColor" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/><path d="M47 81 95 33M69 33h26v26" fill="none" stroke="currentColor" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="glass-tiny"><svg viewBox="0 0 128 128" aria-hidden="true"><rect class="glass-base" x="9" y="9" width="110" height="110" rx="26"/><path d="M32 48V77Q32 96 51 96H80" fill="none" stroke="currentColor" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/><path d="M47 81 95 33M69 33h26v26" fill="none" stroke="currentColor" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                </div>
+              </div>
+              <div class="menu-bar"><span>菜单栏</span><span class="menu-symbol" role="img" aria-label="短框长箭菜单栏图标"><svg xmlns="http://www.w3.org/2000/svg" viewBox="20 20 88 88" width="24" height="24" aria-hidden="true"><path d="M32 48V77Q32 96 51 96H80" fill="none" stroke="currentColor" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/><path d="M47 81 95 33M69 33h26v26" fill="none" stroke="currentColor" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/></svg></span></div>
+            </section>
+            <section class="sample dark" aria-label="深色桌面 · 轮廓">
+              <div class="sample-label">深色桌面 · 轮廓</div>
+              <div class="app-icons" role="img" aria-label="短框长箭 · 大图、32 点与 16 点">
+                <span class="glass-large"><svg viewBox="0 0 128 128" aria-hidden="true"><rect class="glass-boundary" x="9" y="9" width="110" height="110" rx="26" fill="none"/><path d="M32 48V77Q32 96 51 96H80" fill="none" stroke="currentColor" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/><path d="M47 81 95 33M69 33h26v26" fill="none" stroke="currentColor" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                <div class="small-icons">
+                  <span class="glass-small"><svg viewBox="0 0 128 128" aria-hidden="true"><rect class="glass-boundary" x="9" y="9" width="110" height="110" rx="26" fill="none"/><path d="M32 48V77Q32 96 51 96H80" fill="none" stroke="currentColor" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/><path d="M47 81 95 33M69 33h26v26" fill="none" stroke="currentColor" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="glass-tiny"><svg viewBox="0 0 128 128" aria-hidden="true"><rect class="glass-boundary" x="9" y="9" width="110" height="110" rx="26" fill="none"/><path d="M32 48V77Q32 96 51 96H80" fill="none" stroke="currentColor" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/><path d="M47 81 95 33M69 33h26v26" fill="none" stroke="currentColor" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                </div>
+              </div>
+              <div class="menu-bar"><span>菜单栏</span><span class="menu-symbol" role="img" aria-label="短框长箭菜单栏图标"><svg xmlns="http://www.w3.org/2000/svg" viewBox="20 20 88 88" width="24" height="24" aria-hidden="true"><path d="M32 48V77Q32 96 51 96H80" fill="none" stroke="currentColor" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/><path d="M47 81 95 33M69 33h26v26" fill="none" stroke="currentColor" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/></svg></span></div>
+            </section>
+          </div>
+        </article>
+    </section>
+    <h2 class="original-title">原始五套方案</h2>
+      <nav aria-label="跳到候选">
+        <a href="#01-launch">01 跃出</a>
+        <a href="#02-portal">02 传送门</a>
+        <a href="#03-switch">03 分流</a>
+        <a href="#04-fold">04 展开</a>
+        <a href="#05-window">05 双窗</a>
+      </nav>
+
+
+        <article id="01-launch">
+          <header>
+            <h2><span class="number">01</span>跃出</h2>
+            <p>延续现有的打开箭头，放大箭头与框口，让方向在小尺寸也清楚。</p>
+          </header>
+          <div class="previews">
+            <section class="sample light" aria-label="日间">
+              <div class="sample-label">日间</div>
+              <div class="app-icons">
+                <img class="large" src="01-launch/app-light.svg" alt="跃出 · 日间应用图标">
+                <div class="small-icons" aria-label="32 与 16 点预览">
+                  <img class="small" src="01-launch/app-light.svg" alt="32 点"><img class="tiny" src="01-launch/app-light.svg" alt="16 点">
+                </div>
+              </div>
+              <div class="menu-bar">
+                <span>菜单栏</span>
+                <span class="menu-symbol" role="img" aria-label="跃出 · 日间菜单栏图标"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M10 5H6.5A2.5 2.5 0 0 0 4 7.5v10A2.5 2.5 0 0 0 6.5 20h10a2.5 2.5 0 0 0 2.5-2.5V14M10 14 20 4m-6 0h6v6"/></svg></span>
+              </div>
+            </section>
+            <section class="sample dark" aria-label="夜间">
+              <div class="sample-label">夜间</div>
+              <div class="app-icons">
+                <img class="large" src="01-launch/app-dark.svg" alt="跃出 · 夜间应用图标">
+                <div class="small-icons" aria-label="32 与 16 点预览">
+                  <img class="small" src="01-launch/app-dark.svg" alt="32 点"><img class="tiny" src="01-launch/app-dark.svg" alt="16 点">
+                </div>
+              </div>
+              <div class="menu-bar">
+                <span>菜单栏</span>
+                <span class="menu-symbol" role="img" aria-label="跃出 · 夜间菜单栏图标"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M10 5H6.5A2.5 2.5 0 0 0 4 7.5v10A2.5 2.5 0 0 0 6.5 20h10a2.5 2.5 0 0 0 2.5-2.5V14M10 14 20 4m-6 0h6v6"/></svg></span>
+              </div>
+            </section>
+          </div>
+        </article>
+        <article id="02-portal">
+          <header>
+            <h2><span class="number">02</span>传送门</h2>
+            <p>开启的门和向外的箭头，呼应剪贴板传送门与跨应用打开。</p>
+          </header>
+          <div class="previews">
+            <section class="sample light" aria-label="日间">
+              <div class="sample-label">日间</div>
+              <div class="app-icons">
+                <img class="large" src="02-portal/app-light.svg" alt="传送门 · 日间应用图标">
+                <div class="small-icons" aria-label="32 与 16 点预览">
+                  <img class="small" src="02-portal/app-light.svg" alt="32 点"><img class="tiny" src="02-portal/app-light.svg" alt="16 点">
+                </div>
+              </div>
+              <div class="menu-bar">
+                <span>菜单栏</span>
+                <span class="menu-symbol" role="img" aria-label="传送门 · 日间菜单栏图标"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h4m0-18 5 2v14l-5 2V3m8 9h4m-2-2 2 2-2 2"/></svg></span>
+              </div>
+            </section>
+            <section class="sample dark" aria-label="夜间">
+              <div class="sample-label">夜间</div>
+              <div class="app-icons">
+                <img class="large" src="02-portal/app-dark.svg" alt="传送门 · 夜间应用图标">
+                <div class="small-icons" aria-label="32 与 16 点预览">
+                  <img class="small" src="02-portal/app-dark.svg" alt="32 点"><img class="tiny" src="02-portal/app-dark.svg" alt="16 点">
+                </div>
+              </div>
+              <div class="menu-bar">
+                <span>菜单栏</span>
+                <span class="menu-symbol" role="img" aria-label="传送门 · 夜间菜单栏图标"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h4m0-18 5 2v14l-5 2V3m8 9h4m-2-2 2 2-2 2"/></svg></span>
+              </div>
+            </section>
+          </div>
+        </article>
+        <article id="03-switch">
+          <header>
+            <h2><span class="number">03</span>分流</h2>
+            <p>一路进入，两路分出，突出将文件和链接交给不同应用的能力。</p>
+          </header>
+          <div class="previews">
+            <section class="sample light" aria-label="日间">
+              <div class="sample-label">日间</div>
+              <div class="app-icons">
+                <img class="large" src="03-switch/app-light.svg" alt="分流 · 日间应用图标">
+                <div class="small-icons" aria-label="32 与 16 点预览">
+                  <img class="small" src="03-switch/app-light.svg" alt="32 点"><img class="tiny" src="03-switch/app-light.svg" alt="16 点">
+                </div>
+              </div>
+              <div class="menu-bar">
+                <span>菜单栏</span>
+                <span class="menu-symbol" role="img" aria-label="分流 · 日间菜单栏图标"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h5c5 0 4-6 9-6h4M8 12c5 0 4 6 9 6h4M19 4l2 2-2 2m0 8 2 2-2 2"/></svg></span>
+              </div>
+            </section>
+            <section class="sample dark" aria-label="夜间">
+              <div class="sample-label">夜间</div>
+              <div class="app-icons">
+                <img class="large" src="03-switch/app-dark.svg" alt="分流 · 夜间应用图标">
+                <div class="small-icons" aria-label="32 与 16 点预览">
+                  <img class="small" src="03-switch/app-dark.svg" alt="32 点"><img class="tiny" src="03-switch/app-dark.svg" alt="16 点">
+                </div>
+              </div>
+              <div class="menu-bar">
+                <span>菜单栏</span>
+                <span class="menu-symbol" role="img" aria-label="分流 · 夜间菜单栏图标"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h5c5 0 4-6 9-6h4M8 12c5 0 4 6 9 6h4M19 4l2 2-2 2m0 8 2 2-2 2"/></svg></span>
+              </div>
+            </section>
+          </div>
+        </article>
+        <article id="04-fold">
+          <header>
+            <h2><span class="number">04</span>展开</h2>
+            <p>两片几何折面组成外开的轮廓，强调方向，保留更鲜明的剪影。</p>
+          </header>
+          <div class="previews">
+            <section class="sample light" aria-label="日间">
+              <div class="sample-label">日间</div>
+              <div class="app-icons">
+                <img class="large" src="04-fold/app-light.svg" alt="展开 · 日间应用图标">
+                <div class="small-icons" aria-label="32 与 16 点预览">
+                  <img class="small" src="04-fold/app-light.svg" alt="32 点"><img class="tiny" src="04-fold/app-light.svg" alt="16 点">
+                </div>
+              </div>
+              <div class="menu-bar">
+                <span>菜单栏</span>
+                <span class="menu-symbol" role="img" aria-label="展开 · 日间菜单栏图标"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m3 10 18-6-6 17-4-8-8-3zm8 3L21 4"/></svg></span>
+              </div>
+            </section>
+            <section class="sample dark" aria-label="夜间">
+              <div class="sample-label">夜间</div>
+              <div class="app-icons">
+                <img class="large" src="04-fold/app-dark.svg" alt="展开 · 夜间应用图标">
+                <div class="small-icons" aria-label="32 与 16 点预览">
+                  <img class="small" src="04-fold/app-dark.svg" alt="32 点"><img class="tiny" src="04-fold/app-dark.svg" alt="16 点">
+                </div>
+              </div>
+              <div class="menu-bar">
+                <span>菜单栏</span>
+                <span class="menu-symbol" role="img" aria-label="展开 · 夜间菜单栏图标"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="m3 10 18-6-6 17-4-8-8-3zm8 3L21 4"/></svg></span>
+              </div>
+            </section>
+          </div>
+        </article>
+        <article id="05-window">
+          <header>
+            <h2><span class="number">05</span>双窗</h2>
+            <p>用叠放窗口表达从一个应用切到另一个应用，轮廓接近桌面工具。</p>
+          </header>
+          <div class="previews">
+            <section class="sample light" aria-label="日间">
+              <div class="sample-label">日间</div>
+              <div class="app-icons">
+                <img class="large" src="05-window/app-light.svg" alt="双窗 · 日间应用图标">
+                <div class="small-icons" aria-label="32 与 16 点预览">
+                  <img class="small" src="05-window/app-light.svg" alt="32 点"><img class="tiny" src="05-window/app-light.svg" alt="16 点">
+                </div>
+              </div>
+              <div class="menu-bar">
+                <span>菜单栏</span>
+                <span class="menu-symbol" role="img" aria-label="双窗 · 日间菜单栏图标"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5.5V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-.5"/><rect x="3" y="8" width="13" height="12" rx="2"/><path d="M3 11.5h13"/></svg></span>
+              </div>
+            </section>
+            <section class="sample dark" aria-label="夜间">
+              <div class="sample-label">夜间</div>
+              <div class="app-icons">
+                <img class="large" src="05-window/app-dark.svg" alt="双窗 · 夜间应用图标">
+                <div class="small-icons" aria-label="32 与 16 点预览">
+                  <img class="small" src="05-window/app-dark.svg" alt="32 点"><img class="tiny" src="05-window/app-dark.svg" alt="16 点">
+                </div>
+              </div>
+              <div class="menu-bar">
+                <span>菜单栏</span>
+                <span class="menu-symbol" role="img" aria-label="双窗 · 夜间菜单栏图标"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5.5V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-.5"/><rect x="3" y="8" width="13" height="12" rx="2"/><path d="M3 11.5h13"/></svg></span>
+              </div>
+            </section>
+          </div>
+        </article>
+  </main>
+</body>
+</html>
