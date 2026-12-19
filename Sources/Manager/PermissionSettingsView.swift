@@ -27,7 +27,7 @@ struct PermissionSettingsView: View {
                     }
                     permissionRow(
                         "输入监控",
-                        status: permissions.inputMonitoring ? "已授权" : "未授权"
+                        status: permissions.inputMonitoringStatus
                     ) {
                         StartupMonitor.shared.openInputMonitoringSettings()
                     }
@@ -35,7 +35,7 @@ struct PermissionSettingsView: View {
                     Text("应用权限")
                 } footer: {
                     if permissions.inputMonitoring && !permissions.processHasAccess {
-                        Text("系统已授权。请退出并重新打开 Openly，让输入监控生效。")
+                        Text(OpenlyPermissionService.inputMonitoringRestartMessage)
                     } else if !permissions.inputMonitoring {
                         Text("若系统设置已开启输入监控但仍显示未授权，请退出并重新打开 Openly。更新后若仍然如此，请移除旧条目，再添加当前的 Openly。")
                     }
@@ -147,6 +147,10 @@ private struct PermissionSnapshot {
     var processHasAccess = OpenlyPermissionService.inputMonitoringGranted
     var freshGrant: Bool?
     var inputMonitoring: Bool { freshGrant ?? processHasAccess }
+    var inputMonitoringStatus: String {
+        guard inputMonitoring else { return OpenlyPermissionState.missing.label }
+        return processHasAccess ? OpenlyPermissionState.granted.label : "重启后生效"
+    }
 
     var needsAppAuthorization: Bool {
         !inputMonitoring || states.values.contains { $0 != .granted }

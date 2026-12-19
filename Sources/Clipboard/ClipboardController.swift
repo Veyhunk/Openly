@@ -342,10 +342,8 @@ final class ClipboardController: ObservableObject {
         updateListHeightLimit()
         let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                             backing: .buffered, defer: false)
-        panel.level = .floating
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        panel.showAcrossSpaces()
         panel.isReleasedWhenClosed = false
-        panel.hidesOnDeactivate = false
         panel.acceptsMouseMovedEvents = true
         panel.isOpaque = false
         panel.backgroundColor = .clear

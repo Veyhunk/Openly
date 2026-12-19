@@ -17,6 +17,21 @@ struct OpenlyMain {
     }
 }
 
+private final class StartupProtectionMenuView: NSView {
+    weak var item: NSMenuItem?
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        super.hitTest(point) == nil ? nil : self
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard bounds.contains(convert(event.locationInWindow, from: nil)),
+              let item, let action = item.action else { return }
+        item.menu?.cancelTracking()
+        NSApp.sendAction(action, to: item.target, from: item)
+    }
+}
+
 @MainActor final class OpenlyDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
     var managerWindow: NSWindow?
     var store: AppStore?
@@ -436,6 +451,7 @@ struct OpenlyMain {
         let permissionStatus = missing > 0 ? "有 \(missing) 项待授权" : (unknown ? "待检测" : "已授权")
         item("权限状态：\(permissionStatus)", #selector(showPermissionStatus))
         item("浏览器链接状态：\(BrowserHandlerStatus.current(store: store).label)", #selector(showBrowserLinkStatus))
+        /*
         let statusTitle = "启动保护：\(startup.settings.automaticListening ? "正常" : "默认")"
         let startupStatus = NSMenuItem(title: statusTitle, action: nil, keyEquivalent: "")
         startupStatus.isEnabled = false
@@ -454,6 +470,26 @@ struct OpenlyMain {
         statusView.addSubview(statusLabel)
         startupStatus.view = statusView
         menu.addItem(startupStatus)
+        */
+        let protectionStatus = startup.settings.listeningEnabled ? "正常" : "默认"
+        let protectionTitle = "启动保护：\(protectionStatus)"
+        let protectionItem = menu.addItem(withTitle: protectionTitle, action: #selector(toggleStartupProtection), keyEquivalent: "")
+        protectionItem.target = self
+
+        let protectionLabel = NSTextField(labelWithString: protectionTitle)
+        protectionLabel.font = NSFont.menuFont(ofSize: 0)
+        protectionLabel.textColor = .labelColor
+        protectionLabel.sizeToFit()
+        let leadingInset: CGFloat = 28
+        let trailingInset: CGFloat = 14
+        let verticalInset: CGFloat = 3
+        protectionLabel.setFrameOrigin(NSPoint(x: leadingInset, y: verticalInset))
+        let protectionView = StartupProtectionMenuView(frame: NSRect(x: 0, y: 0,
+            width: protectionLabel.frame.width + leadingInset + trailingInset,
+            height: protectionLabel.frame.height + 2 * verticalInset))
+        protectionView.item = protectionItem
+        protectionView.addSubview(protectionLabel)
+        protectionItem.view = protectionView
         menu.addItem(.separator())
         item("退出", #selector(quitOpenly))
     }
@@ -469,6 +505,7 @@ struct OpenlyMain {
     @objc private func clearClipboard() { clipboard.clear() }
     @objc private func togglePortal() { clipboard.configuration.portal.toggle() }
     @objc private func toggleReplacement() { clipboard.configuration.replacement.toggle() }
+    @objc private func toggleStartupProtection() { startup.setListeningEnabled(!startup.settings.listeningEnabled) }
     @objc private func pauseClipboard(_ sender: NSMenuItem) { clipboard.pause(minutes: sender.tag == 0 ? nil : sender.tag) }
     @objc private func showPermissionStatus() { showPermissionSection("permissions") }
     @objc private func showBrowserLinkStatus() {

@@ -45,7 +45,7 @@ enum NoticeSize: String, Codable, CaseIterable {
 final class OverlayNoticeController {
     static let shared = OverlayNoticeController()
 
-    private var panel: NSPanel?
+    private var panels: [NSPanel] = []
     private var hideWorkItem: DispatchWorkItem?
     private let radius: CGFloat = 14
 
@@ -55,25 +55,42 @@ final class OverlayNoticeController {
         title: String, message: String, size: NSSize, style: NoticeStyle,
         slideIn: Bool, midpointFlash: Bool, duration: TimeInterval = 5
     ) {
-        hideWorkItem?.cancel()
-        let panel = makePanelIfNeeded()
-        place(panel, size: size)
+        hide()
         let lifetime = max(duration, 0.5)
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        for screen in NSScreen.screens {
+            let panel = makePanel()
+            place(panel, size: size, on: screen)
+            panels.append(panel)
+            show(panel, title: title, message: message, style: style,
+                 slideIn: slideIn && !reduceMotion, midpointFlash: midpointFlash && !reduceMotion,
+                 lifetime: lifetime)
+        }
+
+        let workItem = DispatchWorkItem { [weak self] in
+            self?.hide()
+        }
+        hideWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + lifetime, execute: workItem)
+    }
+
+    private func show(
+        _ panel: NSPanel, title: String, message: String, style: NoticeStyle,
+        slideIn: Bool, midpointFlash: Bool, lifetime: TimeInterval
+    ) {
         let bounds = NSRect(origin: .zero, size: panel.frame.size)
         let container = NSView(frame: bounds)
         container.wantsLayer = true
         let surface = makeContent(style: style, frame: bounds, title: title, message: message)
         container.addSubview(surface)
         panel.contentView = container
-        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        let shouldSlide = slideIn && !reduceMotion
-        if shouldSlide {
+        if slideIn {
             container.layer?.masksToBounds = true
             surface.setFrameOrigin(NSPoint(x: bounds.width, y: 0))
         }
         panel.orderFrontRegardless()
         panel.invalidateShadow()
-        if shouldSlide {
+        if slideIn {
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = min(0.32, lifetime * 0.35)
                 context.timingFunction = CAMediaTimingFunction(controlPoints: 0.18, 0.8, 0.25, 1)
@@ -84,24 +101,18 @@ final class OverlayNoticeController {
                 panel?.invalidateShadow()
             }
         }
-        if midpointFlash && !reduceMotion {
-            flashAtMidpoint(in: container, lifetime: lifetime)
+        if midpointFlash {
+            flashAtMidpoint(in: container, on: panel, lifetime: lifetime)
         }
-
-        let workItem = DispatchWorkItem { [weak self] in
-            self?.hide()
-        }
-        hideWorkItem = workItem
-        DispatchQueue.main.asyncAfter(deadline: .now() + lifetime, execute: workItem)
     }
 
-    private func flashAtMidpoint(in container: NSView, lifetime: TimeInterval) {
+    private func flashAtMidpoint(in container: NSView, on panel: NSPanel, lifetime: TimeInterval) {
         let flashCount = 3
         let interval = min(0.42, lifetime / (2 * Double(flashCount)))
         for index in 0..<flashCount {
             let delay = lifetime / 2 + Double(index) * interval
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self, weak container] in
-                guard let self, let container, self.panel?.contentView === container else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self, weak container, weak panel] in
+                guard let self, let container, panel?.contentView === container else { return }
                 self.pulseHighlight(in: container, duration: interval * 0.75)
             }
         }
@@ -128,30 +139,26 @@ final class OverlayNoticeController {
     func hide() {
         hideWorkItem?.cancel()
         hideWorkItem = nil
-        panel?.orderOut(nil)
-        panel?.contentView = nil
+        for panel in panels {
+            panel.orderOut(nil)
+            panel.contentView = nil
+        }
+        panels.removeAll()
     }
 
-    private func makePanelIfNeeded() -> NSPanel {
-        if let panel {
-            return panel
-        }
-
+    private func makePanel() -> NSPanel {
         let panel = NSPanel(
             contentRect: NSRect(x: 0, y: 0, width: 360, height: 92),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
         )
-        panel.level = .floating
+        panel.showAcrossSpaces()
         panel.animationBehavior = .none
         panel.hasShadow = true
-        panel.hidesOnDeactivate = false
         panel.ignoresMouseEvents = true
-        panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         panel.isOpaque = false
         panel.backgroundColor = .clear
-        self.panel = panel
         return panel
     }
 
@@ -222,11 +229,7 @@ final class OverlayNoticeController {
         ])
     }
 
-    private func place(_ panel: NSPanel, size: NSSize) {
-        let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) })
-            ?? NSScreen.main
-            ?? NSScreen.screens.first
-        guard let screen else { return }
+    private func place(_ panel: NSPanel, size: NSSize, on screen: NSScreen) {
         let frame = screen.visibleFrame
         let width = min(size.width, frame.width - 48)
         let height = min(size.height, frame.height - 48)

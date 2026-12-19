@@ -39,6 +39,7 @@ enum OpenlyPermissionState: Equatable, Sendable {
 @MainActor
 enum OpenlyPermissionService {
     static let probeArgument = "--check-input-monitoring"
+    static let inputMonitoringRestartMessage = "输入监控已授权，请退出并重新打开 Openly。"
 
     // A running process can retain the preflight result from before the user granted access.
     static func freshInputMonitoringGrant() async -> Bool? {

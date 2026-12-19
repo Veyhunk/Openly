@@ -21,6 +21,10 @@ struct StartupSettingsView: View {
     var body: some View {
         Form {
             Section {
+                Toggle("启动保护", isOn: Binding(
+                    get: { monitor.settings.listeningEnabled },
+                    set: { monitor.setListeningEnabled($0) }
+                ))
                 Toggle("登录 macOS 后监听", isOn: draft.loginEnabled)
                     .disabled(monitor.loginStatus != .enabled)
                 Toggle("手动启动 Openly 时监听", isOn: draft.directLaunchEnabled)

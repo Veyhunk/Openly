@@ -15,6 +15,7 @@ final class StartupMonitor: NSObject {
     private(set) var loginStatus = SMAppService.mainApp.status
     private var clicks: [TimeInterval] = []
     private var timer: Timer?
+    private var permissionCheck: Task<Void, Never>?
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
     private var deadline = 0.0
@@ -66,6 +67,16 @@ final class StartupMonitor: NSObject {
         loginStatus = SMAppService.mainApp.status
     }
 
+    func setListeningEnabled(_ enabled: Bool) {
+        guard enabled != settings.listeningEnabled else { return }
+        if !enabled && (listening || permissionCheck != nil) {
+            endRound("启动保护已关闭，本轮监听结束")
+        }
+        var updated = settings
+        updated.listeningEnabled = enabled
+        update(updated)
+    }
+
     func openInputMonitoringSettings() {
         if !OpenlyPermissionService.inputMonitoringGranted { _ = CGRequestListenEventAccess() }
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent") {
@@ -107,7 +118,20 @@ final class StartupMonitor: NSObject {
         guard !locked else { return }
         endRound()
         guard OpenlyPermissionService.inputMonitoringGranted else {
-            report("无法监听 Shift，请在系统设置中允许 Openly 输入监控")
+            report("正在检查输入监控授权")
+            permissionCheck = Task { [weak self] in
+                let freshGrant = await OpenlyPermissionService.freshInputMonitoringGrant()
+                guard !Task.isCancelled, let self else { return }
+                self.permissionCheck = nil
+                switch freshGrant {
+                case true?:
+                    self.report(OpenlyPermissionService.inputMonitoringRestartMessage)
+                case false?:
+                    self.report("无法监听 Shift，请在系统设置中允许 Openly 输入监控")
+                case nil:
+                    self.report("无法确认输入监控授权，请检查系统设置后重新打开 Openly")
+                }
+            }
             return
         }
 
@@ -209,6 +233,8 @@ final class StartupMonitor: NSObject {
     }
 
     private func endRound(_ message: String? = nil) {
+        permissionCheck?.cancel()
+        permissionCheck = nil
         listening = false
         timer?.invalidate()
         timer = nil
