@@ -164,13 +164,14 @@ struct OpeningPreferencesView: View {
                 Toggle("只有一种打开方式时直接打开", isOn: $single)
                 Toggle("默认使用高级模式", isOn: $advanced)
                 Toggle("用快捷键移除待打开项目时确认", isOn: $prefs.confirmsKeyboardRemoval)
-                Picker("默认视图", selection: $prefs.layout) {
+                Picker("默认布局", selection: $prefs.layout) {
                     ForEach(OpeningLayout.allCases) { Text($0.rawValue).tag($0) }
                 }
+                .pickerStyle(.segmented)
             } header: {
                 Text("打开选择")
             } footer: {
-                Text("默认视图仅在高级模式下使用。")
+                Text("仅适用于高级模式。")
             }
             Section {
                 Toggle("打开项自动分组", isOn: $prefs.autoGroup)
@@ -182,8 +183,8 @@ struct OpeningPreferencesView: View {
                 Text("新收到的请求按当前设置自动分组和去重。高级模式下，拖到新分组标签出现后，可以在面板空白处松手建组。")
             }
             Section {
-                Picker("排序", selection: $prefs.order) {
-                    ForEach(OpeningOrder.allCases) { Text($0.rawValue).tag($0) }
+                Picker("排序方式", selection: $prefs.order) {
+                    ForEach(OpeningOrder.allCases) { Text($0.title).tag($0) }
                 }
                 Toggle("默认 App 始终优先", isOn: $prefs.prioritizeDefaultApp)
                 Toggle("记住自定义打开方式", isOn: $prefs.rememberCustom)

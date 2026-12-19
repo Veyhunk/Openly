@@ -6,6 +6,16 @@ enum OpeningOrder: String, CaseIterable, Codable, Identifiable {
     case name = "名称"
     case installation = "安装时间"
     var id: Self { self }
+
+    // rawValue is also used in saved preferences and exported configurations.
+    var title: String {
+        switch self {
+        case .recent: "最近使用"
+        case .frequency: "使用频率"
+        case .name: "应用名称"
+        case .installation: "安装时间"
+        }
+    }
 }
 
 enum OpeningLayout: String, CaseIterable, Codable, Identifiable {
