@@ -40,7 +40,6 @@ private final class StartupProtectionMenuView: NSView {
     private var chooserShowsSingle: Bool?
     var statusItem: NSStatusItem?
     private let statusMenu = NSMenu()
-    private var statusMouseMonitor: Any?
     private var appearanceObservation: NSKeyValueObservation?
     var closeWindowExitOverride: Bool?
     var shuttingDown = false
@@ -330,6 +329,9 @@ private final class StartupProtectionMenuView: NSView {
             } ?? NSRect(x: 0, y: 0, width: 900, height: 650)
             let window = makeWindow(title: "Openly", size: defaultFrame.size)
             window.styleMask.insert(.fullSizeContentView)
+            // Keep settings on a desktop even when opened over a full-screen app.
+            window.collectionBehavior = [.managed, .auxiliary, .fullScreenNone, .fullScreenDisallowsTiling]
+            window.tabbingMode = .disallowed
             let minimumSize = NSSize(width: min(880, defaultFrame.width), height: min(600, defaultFrame.height))
             window.minSize = minimumSize
             window.contentView = NSHostingView(rootView: ManagerView(store: store, developerMode: developerMode, drafts: settingsDrafts))
@@ -345,7 +347,8 @@ private final class StartupProtectionMenuView: NSView {
         applyActivationPolicy()
         refreshApplicationIcon()
         configureStatusItem()
-        managerWindow?.makeKeyAndOrderFront(nil); NSApp.activate()
+        NSApp.activate()
+        managerWindow?.makeKeyAndOrderFront(nil)
     }
     func configureStatusItem() {
         if OpenlyPreferences.menuBarIconVisible && (residentBackground || waitingForManagerAfterHiddenLaunch) {
@@ -355,52 +358,17 @@ private final class StartupProtectionMenuView: NSView {
                 return
             }
             let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-            if let button = item.button {
-                button.image = icon
-                button.target = self
-                button.action = #selector(showStatusMenu(_:))
-                button.sendAction(on: [.leftMouseDown, .rightMouseDown])
-                statusMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: .rightMouseDown) {
-                    [weak self, weak button] event in
-                    guard let self, let button, let window = button.window, event.window === window,
-                          button.bounds.contains(button.convert(event.locationInWindow, from: nil)) else { return event }
-                    self.showStatusMenu(button)
-                    return nil
-                }
-            }
+            item.button?.image = icon
             statusMenu.delegate = self
             populateStatusMenu(statusMenu)
+            item.menu = statusMenu
             statusItem = item
         } else {
-            if let statusMouseMonitor { NSEvent.removeMonitor(statusMouseMonitor) }
-            statusMouseMonitor = nil
             if let statusItem {
                 NSStatusBar.system.removeStatusItem(statusItem)
                 self.statusItem = nil
             }
         }
-    }
-
-    @objc private func showStatusMenu(_ button: NSStatusBarButton) {
-        guard let item = statusItem, button === item.button, item.menu == nil,
-              let window = button.window else { return }
-        let frame = button.convert(button.bounds, to: nil)
-        guard let click = NSEvent.mouseEvent(
-            with: .leftMouseDown,
-            location: NSPoint(x: frame.midX, y: frame.midY),
-            modifierFlags: [],
-            timestamp: ProcessInfo.processInfo.systemUptime,
-            windowNumber: window.windowNumber,
-            context: nil,
-            eventNumber: 0,
-            clickCount: 1,
-            pressure: 1
-        ) else { return }
-
-        // Let the status item use its native menu appearance and positioning.
-        item.menu = statusMenu
-        defer { item.menu = nil }
-        button.mouseDown(with: click)
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -705,9 +673,9 @@ private final class StartupProtectionMenuView: NSView {
         if behavior == "exit" { closeWindowExitOverride = true; return true }
         let alert = NSAlert()
         alert.messageText = "关闭 Openly 窗口"
-        alert.informativeText = "是否同时退出后台接管进程？"
-        alert.addButton(withTitle: "退出后台")
-        alert.addButton(withTitle: "保留后台")
+        alert.informativeText = "关闭窗口后，是否让 Openly 继续在后台运行？"
+        alert.addButton(withTitle: "退出应用")
+        alert.addButton(withTitle: "后台运行")
         alert.addButton(withTitle: "取消")
         let remember = NSButton(checkboxWithTitle: "记住我的选择", target: nil, action: nil)
         alert.accessoryView = remember

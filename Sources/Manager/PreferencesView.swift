@@ -17,11 +17,19 @@ struct GeneralPreferencesView: View {
         Form {
             Section("窗口与后台") {
                 Toggle("管理窗口打开时在 Dock 中显示 Openly", isOn: $dock)
-                Toggle("关闭窗口后继续在后台运行", isOn: $resident)
-                Picker("关闭管理窗口", selection: $close) {
-                    Text("每次询问").tag("ask")
-                    Text("保留后台").tag("keep")
-                    Text("退出后台").tag("exit")
+                Toggle("允许后台运行", isOn: $resident)
+                if resident || StartupMonitor.shared.settings.automaticListening {
+                    Picker("关闭窗口时", selection: $close) {
+                        Text("每次询问").tag("ask")
+                        Text("后台运行").tag("keep")
+                        Text("退出应用").tag("exit")
+                    }
+                    .pickerStyle(.segmented)
+                    if !resident {
+                        Text("自动监听已开启，Openly 仍可在后台运行。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
             Section("启动窗口") {
