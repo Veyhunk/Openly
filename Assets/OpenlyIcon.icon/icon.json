@@ -1,23 +1,23 @@
 {
-  "fill": { "solid": "srgb:0.10000,0.35000,0.78000,1.00000" },
-  "fill-specializations": [
-    { "value": { "solid": "srgb:0.10000,0.35000,0.78000,1.00000" } },
-    { "appearance": "dark", "value": { "solid": "srgb:0.10500,0.15400,0.25700,1.00000" } }
-  ],
+  "fill": {
+    "solid": "srgb:0.26275,0.55294,0.89412,1.00000"
+  },
   "groups": [
     {
       "layers": [
         {
-          "image-name": "OpenlyMark.svg",
-          "name": "Openly Mark",
-          "fill-specializations": [
-            { "value": { "solid": "srgb:1.00000,1.00000,1.00000,1.00000" } },
-            { "appearance": "dark", "value": { "solid": "srgb:1.00000,1.00000,1.00000,1.00000" } }
-          ]
+          "image-name": "Frame.svg",
+          "name": "01 Frame"
+        },
+        {
+          "image-name": "Arrow.svg",
+          "name": "02 Arrow"
         }
       ],
       "lighting": "individual"
     }
   ],
-  "supported-platforms": { "squares": "shared" }
+  "supported-platforms": {
+    "squares": "shared"
+  }
 }
