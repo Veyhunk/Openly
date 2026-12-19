@@ -409,6 +409,7 @@ struct OpenlyMain {
             }
             guard statusItem?.button === button else { return }
             button.highlight(true)
+            statusMenu.appearance = NSApp.effectiveAppearance
             statusMenu.popUp(positioning: nil, at: NSPoint(x: button.bounds.minX, y: button.bounds.minY - 2), in: button)
         }
     }
