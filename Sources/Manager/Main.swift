@@ -1,4 +1,5 @@
 import SwiftUI
+import OSLog
 import AppKit
 import CoreGraphics
 import UniformTypeIdentifiers
@@ -14,21 +15,6 @@ struct OpenlyMain {
         app.delegate = delegate
         app.run()
         withExtendedLifetime(delegate) {}
-    }
-}
-
-private final class StartupProtectionMenuView: NSView {
-    weak var item: NSMenuItem?
-
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        super.hitTest(point) == nil ? nil : self
-    }
-
-    override func mouseUp(with event: NSEvent) {
-        guard bounds.contains(convert(event.locationInWindow, from: nil)),
-              let item, let action = item.action else { return }
-        item.menu?.cancelTracking()
-        NSApp.sendAction(action, to: item.target, from: item)
     }
 }
 
@@ -371,8 +357,25 @@ private final class StartupProtectionMenuView: NSView {
         }
     }
 
+    private let menuLog = Logger(subsystem: "com.openly.app", category: "StatusMenu")
+
     func menuNeedsUpdate(_ menu: NSMenu) {
-        if menu === statusMenu { populateStatusMenu(menu) }
+        guard menu === statusMenu else { return }
+        menuLog.notice("Updating status menu")
+        populateStatusMenu(menu)
+        menuLog.notice("Status menu ready")
+    }
+
+    func menuWillOpen(_ menu: NSMenu) {
+        guard menu === statusMenu else { return }
+        let onSpace = statusItem?.button?.window?.isOnActiveSpace ?? false
+        let regular = NSApp.activationPolicy() == .regular
+        menuLog.notice("Opening status menu: activeSpace=\(onSpace), regular=\(regular)")
+    }
+
+    func menuDidClose(_ menu: NSMenu) {
+        guard menu === statusMenu else { return }
+        menuLog.notice("Status menu closed")
     }
 
     private func populateStatusMenu(_ menu: NSMenu) {
@@ -439,23 +442,7 @@ private final class StartupProtectionMenuView: NSView {
         */
         let protectionStatus = startup.settings.listeningEnabled ? "正常" : "默认"
         let protectionTitle = "启动保护：\(protectionStatus)"
-        let protectionItem = menu.addItem(withTitle: protectionTitle, action: #selector(toggleStartupProtection), keyEquivalent: "")
-        protectionItem.target = self
-
-        let protectionLabel = NSTextField(labelWithString: protectionTitle)
-        protectionLabel.font = NSFont.menuFont(ofSize: 0)
-        protectionLabel.textColor = .labelColor
-        protectionLabel.sizeToFit()
-        let leadingInset: CGFloat = 28
-        let trailingInset: CGFloat = 14
-        let verticalInset: CGFloat = 3
-        protectionLabel.setFrameOrigin(NSPoint(x: leadingInset, y: verticalInset))
-        let protectionView = StartupProtectionMenuView(frame: NSRect(x: 0, y: 0,
-            width: protectionLabel.frame.width + leadingInset + trailingInset,
-            height: protectionLabel.frame.height + 2 * verticalInset))
-        protectionView.item = protectionItem
-        protectionView.addSubview(protectionLabel)
-        protectionItem.view = protectionView
+        item(protectionTitle, #selector(toggleStartupProtection))
         menu.addItem(.separator())
         item("退出", #selector(quitOpenly))
     }
