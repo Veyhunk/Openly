@@ -7,7 +7,7 @@ enum NoticeStyle: String, Codable, CaseIterable {
     var label: String {
         switch self {
         case .liquidGlass: return "液态玻璃"
-        case .popover: return "系统毛玻璃"
+        case .popover: return "毛玻璃"
         case .hud: return "深色磨砂"
         }
     }

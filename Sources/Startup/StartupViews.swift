@@ -157,9 +157,11 @@ struct StartupNoticeSettingsView: View {
                         Text($0.label).tag($0)
                     }
                 }
+                .pickerStyle(.segmented)
                 Picker("尺寸", selection: $draft.noticeSize) {
                     ForEach(NoticeSize.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
+                .pickerStyle(.segmented)
                 if draft.noticeSize == .custom {
                     SecondsStepperRow(title: "宽度", value: noticeDimension($draft.customWidth), range: 200...1200, unit: "点", wholeNumbers: true)
                         .id(sizeReset)
