@@ -48,7 +48,7 @@ enum ProtectedInformation: String, CaseIterable, Identifiable {
         case .prefix: "保留前 2 位"
         case .edges: self == .phone ? "保留前 3 后 4 位" : "保留前 4 后 4 位"
         case .placeholder: "类型占位"
-        case .stars: "固定星号"
+        case .stars: "固定 6 个星号"
         case .length: "等长星号"
         case .network: self == .ipv4 ? "保留前 2 段" : "保留前 32 位"
         }

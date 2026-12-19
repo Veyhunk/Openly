@@ -72,6 +72,7 @@ struct ManagerView: View {
                 }
                 Section("剪贴板处理") {
                     Label("剪贴板传送门", systemImage: "clipboard").tag("剪贴板传送门")
+                    Label("命令管理", systemImage: "terminal").tag("命令管理")
                     Label("文本替换", systemImage: "text.badge.checkmark").tag("文本替换")
                     if developerMode.enabled {
                         Label("自定义替换", systemImage: "slider.horizontal.3").tag("自定义替换")
@@ -102,6 +103,7 @@ struct ManagerView: View {
                 switch store.page {
                 case "通用": GeneralPreferencesView(store: store)
                 case "剪贴板传送门": ClipboardPortalPreferences()
+                case "命令管理": ClipboardCommandPreferences()
                 case "文本替换":
                     ClipboardReplacementPreferences(developerModeEnabled: developerMode.enabled) {
                         store.page = "自定义替换"

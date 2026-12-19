@@ -11,16 +11,16 @@ struct ClipboardPortalPreferences: View {
             Form {
                 Section("复制后提示") {
                     Toggle("启用剪贴板传送门", isOn: $controller.configuration.portal)
-                    Picker("剪贴板内容变化时", selection: $controller.configuration.portalUpdate) {
-                        Text("合并传送门").tag(PortalUpdateMode.merge)
-                        Text("重置传送门").tag(PortalUpdateMode.reset)
+                    Picker("再次复制时", selection: $controller.configuration.portalUpdate) {
+                        Text("合并列表").tag(PortalUpdateMode.merge)
+                        Text("替换列表").tag(PortalUpdateMode.reset)
                     }
                     if controller.configuration.portalUpdate == .merge {
-                        Picker("合并时", selection: $controller.configuration.deduplicatePortalMerge) {
-                            Text("去重").tag(true)
-                            Text("不去重").tag(false)
+                        Picker("重复内容", selection: $controller.configuration.deduplicatePortalMerge) {
+                            Text("自动去重").tag(true)
+                            Text("全部保留").tag(false)
                         }
-                        Text("传送门仍打开时，复制并识别到新内容会合并到当前列表，并重新开始关闭倒计时。传送门关闭后，下次识别会打开新的列表。")
+                        Text("传送门打开期间，新识别的内容会加入当前列表，并重新开始倒计时。")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -34,13 +34,16 @@ struct ClipboardPortalPreferences: View {
                     Toggle("网址", isOn: $controller.configuration.website)
                     Toggle("文件", isOn: $controller.configuration.file)
                     Toggle("文件夹", isOn: $controller.configuration.folder)
-                    Picker("网址首选动作", selection: $controller.configuration.websiteChooserFirst) {
-                        Text("默认浏览器打开").tag(false)
-                        Text("选择打开方式").tag(true)
+                    Picker("网址打开方式", selection: $controller.configuration.websiteChooserFirst) {
+                        Text("默认浏览器").tag(false)
+                        Text("手动选择").tag(true)
                     }
+                    Text("所选操作将排在网址操作按钮的首位。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                     Toggle("命令", isOn: $controller.configuration.command)
                     NavigationLink("命令识别设置") {
-                        commandPreferences
+                        ClipboardCommandPreferences()
                     }
                 }
                 Section("打开后移出传送门") {
@@ -57,16 +60,21 @@ struct ClipboardPortalPreferences: View {
                 }
             }
             .formStyle(.grouped)
+            .pickerStyle(.segmented)
             .navigationTitle("剪贴板传送门")
         }
     }
+}
 
-    private var commandPreferences: some View {
+struct ClipboardCommandPreferences: View {
+    @ObservedObject private var controller = ClipboardController.shared
+
+    var body: some View {
         Form {
             Section("识别规则") {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("命令白名单")
-                    TextField("命令白名单", text: $controller.configuration.commandAllowlist, axis: .vertical)
+                    Text("剪贴板识别白名单")
+                    TextField("剪贴板识别白名单", text: $controller.configuration.commandAllowlist, axis: .vertical)
                         .labelsHidden()
                         .textFieldStyle(.roundedBorder)
                         .multilineTextAlignment(.leading)
@@ -96,7 +104,7 @@ struct ClipboardPortalPreferences: View {
             }
         }
         .formStyle(.grouped)
-        .navigationTitle("命令识别")
+        .navigationTitle("命令管理")
     }
 }
 
