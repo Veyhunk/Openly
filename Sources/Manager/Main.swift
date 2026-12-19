@@ -304,7 +304,10 @@ struct OpenlyMain {
         }
     }
 
+    private var settingsHiddenForMenu = false
+
     func showManager() {
+        settingsHiddenForMenu = false
         waitingForManagerAfterHiddenLaunch = false
         if managerWindow == nil {
             let store = AppStore()
@@ -361,51 +364,22 @@ struct OpenlyMain {
 
     private var openingMenu = false
 
-    private func hasFullScreenWindow(on screen: NSScreen) -> Bool {
-        guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber,
-              let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return false }
-        let bounds = CGDisplayBounds(number.uint32Value)
-        return windows.contains { info in
-            guard info[kCGWindowLayer as String] as? Int == 0,
-                  let rect = info[kCGWindowBounds as String] as? NSDictionary,
-                  let frame = CGRect(dictionaryRepresentation: rect) else { return false }
-            return frame.equalTo(bounds)
-        }
-    }
-
     @objc private func openStatusMenu(_ button: NSStatusBarButton) {
-        guard !openingMenu, let screen = button.window?.screen else { return }
+        guard !openingMenu, button.window != nil else { return }
         openingMenu = true
-        let needsDesktop = hasFullScreenWindow(on: screen)
-        menuLog.notice("Status click, full screen=\(needsDesktop)")
         Task { @MainActor in
-            var anchor: NSWindow?
             defer {
-                anchor?.orderOut(nil)
                 button.highlight(false)
                 openingMenu = false
             }
-            if needsDesktop {
-                let frame = NSRect(x: screen.frame.midX, y: screen.frame.midY, width: 2, height: 2)
-                let window = NSWindow(contentRect: frame, styleMask: [.titled], backing: .buffered, defer: false)
-                anchor = window
-                window.collectionBehavior = [.managed, .auxiliary, .fullScreenNone, .fullScreenDisallowsTiling]
-                window.tabbingMode = .disallowed
-                window.isExcludedFromWindowsMenu = true
-                window.ignoresMouseEvents = true
-                window.alphaValue = 0
-                window.animationBehavior = .none
-                NSApp.activate()
-                window.makeKeyAndOrderFront(nil)
-                for _ in 0..<25 {
-                    try? await Task.sleep(for: .milliseconds(80))
-                    if window.isOnActiveSpace && !hasFullScreenWindow(on: screen) {
-                        try? await Task.sleep(for: .milliseconds(180))
-                        break
-                    }
-                }
-                let switched = window.isOnActiveSpace && !hasFullScreenWindow(on: screen)
-                menuLog.notice("Desktop switch completed=\(switched)")
+            if let settings = managerWindow, settings.isVisible, !settings.isMiniaturized,
+               !settings.isOnActiveSpace, settings.attachedSheet == nil,
+               store?.busy != true, NSApp.modalWindow == nil {
+                // Keep the settings session intact while presenting the menu in another Space.
+                settingsHiddenForMenu = true
+                settings.orderOut(nil)
+                applyActivationPolicy()
+                try? await Task.sleep(for: .milliseconds(120))
             }
             guard statusItem?.button === button else { return }
             button.highlight(true)
@@ -656,7 +630,7 @@ struct OpenlyMain {
     func applyActivationPolicy() {
         let window = managerWindow
         let shouldRestoreFocus = window?.isVisible == true && window?.isKeyWindow == true
-        let policy: NSApplication.ActivationPolicy = OpenlyPreferences.dockIconVisible && managerWindow != nil ? .regular : .accessory
+        let policy: NSApplication.ActivationPolicy = OpenlyPreferences.dockIconVisible && managerWindow != nil && !settingsHiddenForMenu ? .regular : .accessory
         guard NSApp.activationPolicy() != policy, NSApp.setActivationPolicy(policy) else { return }
         if shouldRestoreFocus {
             DispatchQueue.main.async { [weak window] in
