@@ -347,13 +347,69 @@ struct OpenlyMain {
             item.button?.image = icon
             statusMenu.delegate = self
             populateStatusMenu(statusMenu)
-            item.menu = statusMenu
+            item.button?.target = self
+            item.button?.action = #selector(openStatusMenu(_:))
+            item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
             statusItem = item
         } else {
             if let statusItem {
                 NSStatusBar.system.removeStatusItem(statusItem)
                 self.statusItem = nil
             }
+        }
+    }
+
+    private var openingMenu = false
+
+    private func hasFullScreenWindow(on screen: NSScreen) -> Bool {
+        guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber,
+              let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return false }
+        let bounds = CGDisplayBounds(number.uint32Value)
+        return windows.contains { info in
+            guard info[kCGWindowLayer as String] as? Int == 0,
+                  let rect = info[kCGWindowBounds as String] as? NSDictionary,
+                  let frame = CGRect(dictionaryRepresentation: rect) else { return false }
+            return frame.equalTo(bounds)
+        }
+    }
+
+    @objc private func openStatusMenu(_ button: NSStatusBarButton) {
+        guard !openingMenu, let screen = button.window?.screen else { return }
+        openingMenu = true
+        let needsDesktop = hasFullScreenWindow(on: screen)
+        menuLog.notice("Status click, full screen=\(needsDesktop)")
+        Task { @MainActor in
+            var anchor: NSWindow?
+            defer {
+                anchor?.orderOut(nil)
+                button.highlight(false)
+                openingMenu = false
+            }
+            if needsDesktop {
+                let frame = NSRect(x: screen.frame.midX, y: screen.frame.midY, width: 2, height: 2)
+                let window = NSWindow(contentRect: frame, styleMask: [.titled], backing: .buffered, defer: false)
+                anchor = window
+                window.collectionBehavior = [.managed, .auxiliary, .fullScreenNone, .fullScreenDisallowsTiling]
+                window.tabbingMode = .disallowed
+                window.isExcludedFromWindowsMenu = true
+                window.ignoresMouseEvents = true
+                window.alphaValue = 0
+                window.animationBehavior = .none
+                NSApp.activate()
+                window.makeKeyAndOrderFront(nil)
+                for _ in 0..<25 {
+                    try? await Task.sleep(for: .milliseconds(80))
+                    if window.isOnActiveSpace && !hasFullScreenWindow(on: screen) {
+                        try? await Task.sleep(for: .milliseconds(180))
+                        break
+                    }
+                }
+                let switched = window.isOnActiveSpace && !hasFullScreenWindow(on: screen)
+                menuLog.notice("Desktop switch completed=\(switched)")
+            }
+            guard statusItem?.button === button else { return }
+            button.highlight(true)
+            statusMenu.popUp(positioning: nil, at: NSPoint(x: button.bounds.minX, y: button.bounds.minY - 2), in: button)
         }
     }
 
