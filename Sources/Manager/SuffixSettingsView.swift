@@ -3,7 +3,7 @@ import SwiftUI
 
 struct SuffixSettingsView: View {
     private enum Category: String, CaseIterable {
-        case common = "常用后缀"
+        case common = "常用"
         case apps = "应用"
         case types = "类型"
         case takeover = "接管"
@@ -13,7 +13,7 @@ struct SuffixSettingsView: View {
     private enum AppSource: String, CaseIterable {
         case all = "全部"
         case system = "系统"
-        case thirdParty = "三方"
+        case thirdParty = "第三方"
 
         func includes(_ app: AppInfo) -> Bool { self == .all || app.isSystemApp == (self == .system) }
     }
