@@ -5,6 +5,8 @@ struct GeneralPreferencesView: View {
     @Bindable var store: AppStore
     @ObservedObject private var clipboard = ClipboardController.shared
 
+    @NativeState private var hideWindowAtLogin = OpenlyPreferences.hideWindowAtLogin
+    @NativeState private var hideWindowOnIconLaunch = OpenlyPreferences.hideWindowOnIconLaunch
     @NativeState private var dock = OpenlyPreferences.dockIconVisible
     @NativeState private var resident = OpenlyPreferences.residentBackground
     @NativeState private var close = OpenlyPreferences.closeWindowBehavior
@@ -20,6 +22,10 @@ struct GeneralPreferencesView: View {
                     Text("保留后台").tag("keep")
                     Text("退出后台").tag("exit")
                 }
+            }
+            Section("启动窗口") {
+                Toggle("开机启动时不显示窗口", isOn: $hideWindowAtLogin)
+                Toggle("图标启动时不显示窗口", isOn: $hideWindowOnIconLaunch)
             }
             LoginStartupSection()
             Section {
@@ -70,11 +76,15 @@ struct GeneralPreferencesView: View {
             }
         }
         .formStyle(.grouped)
+        .onChange(of: hideWindowAtLogin) { OpenlyPreferences.hideWindowAtLogin = hideWindowAtLogin }
+        .onChange(of: hideWindowOnIconLaunch) { OpenlyPreferences.hideWindowOnIconLaunch = hideWindowOnIconLaunch }
         .onChange(of: dock) { OpenlyPreferences.dockIconVisible = dock }
         .onChange(of: resident) { OpenlyPreferences.residentBackground = resident }
         .onChange(of: close) { OpenlyPreferences.closeWindowBehavior = close }
         .onChange(of: menuBarIcon) { OpenlyPreferences.menuBarIconStyle = menuBarIcon }
         .onChange(of: store.configurationRevision) {
+            hideWindowAtLogin = OpenlyPreferences.hideWindowAtLogin
+            hideWindowOnIconLaunch = OpenlyPreferences.hideWindowOnIconLaunch
             dock = OpenlyPreferences.dockIconVisible
             resident = OpenlyPreferences.residentBackground
             close = OpenlyPreferences.closeWindowBehavior

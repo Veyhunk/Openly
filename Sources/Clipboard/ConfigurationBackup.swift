@@ -3,6 +3,8 @@ import UniformTypeIdentifiers
 
 struct ConfigurationBackup: Codable {
     var version = 1
+    var hideWindowAtLogin: Bool?
+    var hideWindowOnIconLaunch: Bool?
     var dockIconVisible: Bool
     var residentBackground: Bool
     var lightweightDelaySeconds = 0.0
@@ -17,6 +19,8 @@ struct ConfigurationBackup: Codable {
     var associations: BackupConfig
 
     @MainActor init(state: LocalState, associations: BackupConfig) {
+        hideWindowAtLogin = OpenlyPreferences.hideWindowAtLogin
+        hideWindowOnIconLaunch = OpenlyPreferences.hideWindowOnIconLaunch
         dockIconVisible = OpenlyPreferences.dockIconVisible
         residentBackground = OpenlyPreferences.residentBackground
         closeWindowBehavior = OpenlyPreferences.closeWindowBehavior
@@ -40,6 +44,8 @@ struct ConfigurationBackup: Codable {
         state.customExtensions = customExtensions
         try StateFiles.write(state)
         store.state = state
+        if let hideWindowAtLogin { OpenlyPreferences.hideWindowAtLogin = hideWindowAtLogin }
+        if let hideWindowOnIconLaunch { OpenlyPreferences.hideWindowOnIconLaunch = hideWindowOnIconLaunch }
         OpenlyPreferences.dockIconVisible = dockIconVisible
         OpenlyPreferences.residentBackground = residentBackground
         OpenlyPreferences.closeWindowBehavior = closeWindowBehavior

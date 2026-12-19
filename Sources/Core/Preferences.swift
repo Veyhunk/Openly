@@ -47,6 +47,14 @@ enum OpenlyPreferences {
         get { value("Openly.residentBackground", default: true) }
         set { defaults.set(newValue, forKey: "Openly.residentBackground"); notify() }
     }
+    static var hideWindowAtLogin: Bool {
+        get { value("Openly.hideWindowAtLogin", default: true) }
+        set { defaults.set(newValue, forKey: "Openly.hideWindowAtLogin") }
+    }
+    static var hideWindowOnIconLaunch: Bool {
+        get { value("Openly.hideWindowOnIconLaunch", default: true) }
+        set { defaults.set(newValue, forKey: "Openly.hideWindowOnIconLaunch") }
+    }
     static var autoOpenSingleOption: Bool {
         get { value("Openly.autoOpenSingleOption", default: true) }
         set { defaults.set(newValue, forKey: "Openly.autoOpenSingleOption"); notify() }

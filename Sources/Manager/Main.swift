@@ -31,6 +31,7 @@ struct OpenlyMain {
     var shuttingDown = false
     private var receivedOpen = false
     private var launchFinished = false
+    private var waitingForManagerAfterHiddenLaunch = false
     private var launchTrigger: StartupListeningTrigger?
     private let clipboard = ClipboardController.shared
     private let startup = StartupMonitor.shared
@@ -96,7 +97,17 @@ struct OpenlyMain {
         if let launchTrigger { startup.begin(ifEnabledFor: launchTrigger) }
         DispatchQueue.main.async { [weak self] in
             guard let self, !self.receivedOpen, self.managerWindow == nil else { return }
-            self.showManager()
+            let hideWindow = switch self.launchTrigger {
+            case .login: OpenlyPreferences.hideWindowAtLogin
+            case .directLaunch: OpenlyPreferences.hideWindowOnIconLaunch
+            default: false
+            }
+            if hideWindow {
+                self.waitingForManagerAfterHiddenLaunch = true
+                self.configureStatusItem()
+            } else {
+                self.showManager()
+            }
         }
     }
 
@@ -296,6 +307,7 @@ struct OpenlyMain {
     }
 
     func showManager() {
+        waitingForManagerAfterHiddenLaunch = false
         if managerWindow == nil {
             let store = AppStore()
             self.store = store
@@ -323,7 +335,7 @@ struct OpenlyMain {
         managerWindow?.makeKeyAndOrderFront(nil); NSApp.activate()
     }
     func configureStatusItem() {
-        if residentBackground {
+        if residentBackground || waitingForManagerAfterHiddenLaunch {
             let icon = OpenlyPreferences.menuBarIconStyle.image
             if let statusItem {
                 statusItem.button?.image = icon
