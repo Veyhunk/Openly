@@ -3,6 +3,32 @@ import Carbon
 import Foundation
 
 @MainActor final class RoutingTests {
+    func testStartupUnlock() {
+        func session(_ uid: uid_t, foreground: Bool = true, locked: Bool = false) -> StartupSession {
+            StartupSession([
+                kCGSessionUserIDKey as String: uid,
+                kCGSessionOnConsoleKey as String: foreground,
+                "CGSSessionScreenIsLocked": locked
+            ])
+        }
+
+        let current = session(getuid())
+        let other = session(getuid() &+ 1)
+        let locked = session(getuid(), locked: true)
+        var tracker = StartupUnlockTracker()
+        tracker.lock(in: other)
+        XCTAssertFalse(tracker.unlock(in: current))
+        tracker.lock(in: locked)
+        XCTAssertFalse(tracker.unlock(in: other))
+        XCTAssertFalse(tracker.unlock(in: session(getuid(), foreground: false)))
+        XCTAssertFalse(tracker.unlock(in: StartupSession(nil)))
+        XCTAssertFalse(tracker.unlock(in: locked))
+        XCTAssertTrue(tracker.unlock(in: current))
+        XCTAssertFalse(tracker.unlock(in: current))
+        tracker.lock(in: locked)
+        XCTAssertTrue(tracker.unlock(in: current))
+    }
+
     func testOpeningPermissionAssessment() {
         func evaluate(_ option: RouteOption, chromium: Bool = true, accessibility: Bool = true,
                       automation: Bool = true, profiles: BrowserProfileAccessState = .available,
@@ -500,6 +526,7 @@ func XCTAssertThrowsError<T>(_ expression: @autoclosure () throws -> T) { do { _
     @MainActor static func main() async throws {
         if CommandLine.arguments.contains("--integration") || CommandLine.arguments.contains("--legacy-probe") { try await SystemChecks.run(); return }
         let tests = RoutingTests()
+        tests.testStartupUnlock()
         tests.testOpeningPermissionAssessment()
         try await tests.testTrialOpeningPreservesRequestsAndCounts()
         try tests.testBrowserExtensionVersionComparison()
@@ -533,6 +560,6 @@ func XCTAssertThrowsError<T>(_ expression: @autoclosure () throws -> T) { do { _
         tests.testBrowserCardsEnumerateProfilesWindowsAndGroups()
         tests.testBrowserWindowSourcesPreferExtensionThenAutomationThenAX()
         tests.testExtensionWindowIdentityMatchesOnlyWithinBrowserProcess()
-        print("PASS: 32 routing, permission, trial, recovery, import, isolation, queue and clipboard checks")
+        print("PASS: 34 startup, routing, permission, trial, recovery, import, isolation, queue and clipboard checks")
     }
 }

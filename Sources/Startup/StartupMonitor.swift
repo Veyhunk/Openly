@@ -21,7 +21,7 @@ final class StartupMonitor: NSObject {
     private var deadline = 0.0
     private var heldSince: TimeInterval?
     private var noticeAt: TimeInterval?
-    private var locked = false
+    private var unlockTracker = StartupUnlockTracker()
     private var samplingGap = 0.0
     private var outcomeUncertain = false
     private var round = MonitorPreferences()
@@ -29,6 +29,12 @@ final class StartupMonitor: NSObject {
 
     func start() {
         refreshLogin()
+        let session = StartupSession()
+        if session.isLocked { unlockTracker.lock(in: session) }
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(sessionResigned),
+            name: NSWorkspace.sessionDidResignActiveNotification, object: nil
+        )
         let center = DistributedNotificationCenter.default()
         center.addObserver(self, selector: #selector(screenLocked), name: .init("com.apple.screenIsLocked"), object: nil)
         center.addObserver(self, selector: #selector(screenUnlocked), name: .init("com.apple.screenIsUnlocked"), object: nil)
@@ -36,6 +42,7 @@ final class StartupMonitor: NSObject {
 
     func stop() {
         endRound()
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
         DistributedNotificationCenter.default().removeObserver(self)
     }
 
@@ -96,12 +103,16 @@ final class StartupMonitor: NSObject {
     }
 
     @objc private func screenLocked() {
-        locked = true
-        if listening { endRound("屏幕已锁定，本轮监听结束") }
+        unlockTracker.lock(in: StartupSession())
+        if listening || permissionCheck != nil { endRound("屏幕已锁定，本轮监听结束") }
+    }
+
+    @objc private func sessionResigned() {
+        if listening || permissionCheck != nil { endRound("账户已切换，本轮监听结束") }
     }
 
     @objc private func screenUnlocked() {
-        locked = false
+        guard unlockTracker.unlock(in: StartupSession()) else { return }
         begin(ifEnabledFor: .unlock)
     }
 
@@ -115,7 +126,7 @@ final class StartupMonitor: NSObject {
     }
 
     func begin(_ reason: String = "手动", noticeDelay: TimeInterval = 0) {
-        guard !locked else { return }
+        guard StartupSession().canListen else { return }
         endRound()
         guard OpenlyPermissionService.inputMonitoringGranted else {
             report("正在检查输入监控授权")
@@ -225,6 +236,10 @@ final class StartupMonitor: NSObject {
     }
 
     private func finish(matched: Bool) {
+        guard StartupSession().canListen else {
+            endRound("当前会话不可用，本轮监听结束")
+            return
+        }
         endRound(matched ? "已检测到 Shift" : "等待结束：未检测到 Shift")
         if matched ? round.triggerNotice : round.timeoutNotice {
             preview(round, message: matched ? round.triggerMessage : round.timeoutMessage)
