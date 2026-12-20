@@ -3,6 +3,37 @@ import Carbon
 import Foundation
 
 @MainActor final class RoutingTests {
+    func testConfigurationScopes() throws {
+        typealias Fields = ConfigurationScope.Fields
+        func fixture(_ value: String) -> Fields {
+            ["version": 1, "closeWindowBehavior": value, "lastBrowserAppID": value,
+             "routing": ["order": value, "tools": [value]] as Fields,
+             "clipboard": ["cleanup": value, "rules": [value], "commandDirectory": value] as Fields,
+             "startup": ["duration": value, "shiftAction": ["path": value]] as Fields]
+        }
+        let source = fixture("source")
+        let local = fixture("local")
+        for scope in ConfigurationScope.allCases {
+            let bytes = try scope.export(source)
+            let doc = try JSONSerialization.jsonObject(with: bytes) as! Fields
+            let exported = doc["settings"] as! Fields
+            let general = scope == .general
+            XCTAssertEqual(exported["lastBrowserAppID"] == nil, general)
+            XCTAssertEqual((exported["clipboard"] as! Fields)["rules"] == nil, general)
+            XCTAssertEqual((exported["startup"] as! Fields)["shiftAction"] == nil, general)
+            let merged = try JSONSerialization.jsonObject(with: scope.merged(doc, over: local)) as! Fields
+            XCTAssertEqual(merged["closeWindowBehavior"] as? String, general ? "source" : "local")
+            XCTAssertEqual(merged["lastBrowserAppID"] as? String, general ? "local" : "source")
+            XCTAssertEqual((merged["routing"] as! Fields)["tools"] as? [String], [general ? "local" : "source"])
+            XCTAssertEqual((merged["clipboard"] as! Fields)["cleanup"] as? String, general ? "source" : "local")
+            var mixed = doc
+            var fields = exported
+            fields[general ? "associations" : "dockIconVisible"] = true
+            mixed["settings"] = fields
+            XCTAssertThrowsError(try scope.merged(mixed, over: local))
+        }
+    }
+
     func testStartupUnlock() {
         func session(_ uid: uid_t, foreground: Bool = true, locked: Bool = false) -> StartupSession {
             StartupSession([
@@ -558,6 +589,7 @@ func XCTAssertThrowsError<T>(_ expression: @autoclosure () throws -> T) { do { _
     @MainActor static func main() async throws {
         if CommandLine.arguments.contains("--integration") || CommandLine.arguments.contains("--legacy-probe") { try await SystemChecks.run(); return }
         let tests = RoutingTests()
+        try tests.testConfigurationScopes()
         tests.testStartupUnlock()
         tests.testStartupAccountReturn()
         tests.testOpeningPermissionAssessment()
@@ -593,6 +625,6 @@ func XCTAssertThrowsError<T>(_ expression: @autoclosure () throws -> T) { do { _
         tests.testBrowserCardsEnumerateProfilesWindowsAndGroups()
         tests.testBrowserWindowSourcesPreferExtensionThenAutomationThenAX()
         tests.testExtensionWindowIdentityMatchesOnlyWithinBrowserProcess()
-        print("PASS: 35 startup, routing, permission, trial, recovery, import, isolation, queue and clipboard checks")
+        print("PASS: 36 configuration, startup, routing, permission, trial, recovery, import, isolation, queue and clipboard checks")
     }
 }

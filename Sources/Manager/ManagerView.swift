@@ -101,7 +101,7 @@ struct ManagerView: View {
         } detail: {
             VStack(spacing: 0) {
                 switch store.page {
-                case "通用": GeneralPreferencesView(store: store)
+                case "通用": GeneralPreferencesView(store: store, drafts: drafts)
                 case "剪贴板传送门": ClipboardPortalPreferences()
                 case "命令管理": ClipboardCommandPreferences()
                 case "文本替换":

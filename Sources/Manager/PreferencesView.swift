@@ -3,6 +3,7 @@ import SwiftUI
 
 struct GeneralPreferencesView: View {
     @Bindable var store: AppStore
+    let drafts: SettingsDrafts
     @ObservedObject private var clipboard = ClipboardController.shared
 
     @NativeState private var hideWindowAtLogin = OpenlyPreferences.hideWindowAtLogin
@@ -94,8 +95,22 @@ struct GeneralPreferencesView: View {
                     .disabled(!clipboard.configuration.cleanup)
             }
             Section("配置管理") {
-                Button("导出配置…") { runConfigurationAction { try ConfigurationFiles.save(store: store) } }
-                Button("导入配置…") { runConfigurationAction { try ConfigurationFiles.load(store: store) } }
+                ForEach(ConfigurationScope.allCases, id: \.rawValue) { scope in
+                    HStack {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(scope.title).fontWeight(.medium)
+                            Text(scope.detail).font(.caption).foregroundStyle(.secondary)
+                        }
+                        .textSelection(.enabled)
+                        Spacer()
+                        Button("导出…") { runConfigurationAction { try ConfigurationFiles.save(store: store, scope: scope) } }
+                            .accessibilityLabel("导出" + scope.title)
+                        Button("导入…") { runConfigurationAction { try ConfigurationFiles.load(store: store, expected: scope) } }
+                            .accessibilityLabel("导入" + scope.title)
+                            .disabled(drafts.hasUnappliedChanges)
+                            .help(drafts.hasUnappliedChanges ? "请先应用或放弃编辑中的设置" : "导入" + scope.title)
+                    }
+                }
                 Button("在 Finder 中显示配置文件夹") {
                     runConfigurationAction { try ConfigurationFiles.reveal(); return true }
                 }
@@ -111,6 +126,7 @@ struct GeneralPreferencesView: View {
         .onChange(of: menuBarIcon) { OpenlyPreferences.menuBarIconStyle = menuBarIcon }
         .onChange(of: showMenuBarIcon) { OpenlyPreferences.menuBarIconVisible = showMenuBarIcon }
         .onChange(of: store.configurationRevision) {
+            menuBarIcon = OpenlyPreferences.menuBarIconStyle
             showMenuBarIcon = OpenlyPreferences.menuBarIconVisible
             hideWindowAtLogin = OpenlyPreferences.hideWindowAtLogin
             hideWindowOnIconLaunch = OpenlyPreferences.hideWindowOnIconLaunch

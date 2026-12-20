@@ -24,8 +24,9 @@ enum OpenlyPreferences {
 
     static let didChange = Notification.Name("Openly.preferencesDidChange")
     private static let defaults: UserDefaults = {
-        let shared = UserDefaults(suiteName: "com.openly.app") ?? UserDefaults.standard
         let standard = UserDefaults.standard
+        if Bundle.main.bundleIdentifier == "com.openly.app" { return standard }
+        let shared = UserDefaults(suiteName: "com.openly.app") ?? standard
         for key in ["Openly.dockIconVisible", "Openly.residentBackground", "Openly.autoOpenSingleOption", "Openly.advancedRoutingMode", "Openly.takeoverEnabled", "Openly.closeWindowBehavior"] where shared.object(forKey: key) == nil {
             if let value = standard.object(forKey: key) { shared.set(value, forKey: key) }
         }

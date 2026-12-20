@@ -10,6 +10,30 @@ struct OpenlyMain {
         if CommandLine.arguments.dropFirst().elementsEqual([OpenlyPermissionService.probeArgument]) {
             exit(OpenlyPermissionService.inputMonitoringGranted ? 0 : 1)
         }
+        let args = Array(CommandLine.arguments.dropFirst())
+        if let command = args.first, ["--export-config", "--check-config"].contains(command) {
+            do {
+                guard args.count == 2 else { throw OpenlyError("请指定配置分类或文件") }
+                let store = AppStore()
+                if command == "--export-config" {
+                    guard let scope = ConfigurationScope(rawValue: args[1]) else {
+                        throw OpenlyError("配置分类应为 general 或 user")
+                    }
+                    let fields = try ConfigurationFiles.current(store: store, includeAssociations: scope == .user)
+                    let data = try scope.export(fields)
+                    _ = try ConfigurationFiles.decode(data, store: store, expected: scope)
+                    FileHandle.standardOutput.write(data)
+                } else {
+                    let data = try Data(contentsOf: URL(fileURLWithPath: args[1]))
+                    let (_, scope) = try ConfigurationFiles.decode(data, store: store)
+                    print(scope?.rawValue ?? "legacy")
+                }
+                return
+            } catch {
+                FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8))
+                exit(1)
+            }
+        }
         let app = NSApplication.shared
         let delegate = OpenlyDelegate()
         app.delegate = delegate
@@ -585,7 +609,8 @@ struct OpenlyMain {
         appMenu.addItem(withTitle: "退出 Openly", action: #selector(quitOpenly), keyEquivalent: "q").target = self
 
         let file = NSMenu(title: "文件")
-        file.addItem(withTitle: "导出配置…", action: #selector(exportConfig), keyEquivalent: "S").target = self
+        file.addItem(withTitle: "导出用户配置…", action: #selector(exportUserConfig), keyEquivalent: "").target = self
+        file.addItem(withTitle: "导出通用配置…", action: #selector(exportConfig), keyEquivalent: "S").target = self
         file.addItem(withTitle: "导入配置…", action: #selector(importConfig), keyEquivalent: "O").target = self
         file.addItem(withTitle: "关闭窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
 
@@ -753,8 +778,14 @@ struct OpenlyMain {
         if NSApp.keyWindow === routeWindow { router?.refreshApps() }
         else { Task { await store?.refresh() } }
     }
-    @objc func exportConfig() { runConfigurationAction { try ConfigurationFiles.save(store: $0) } }
-    @objc func importConfig() { runConfigurationAction { try ConfigurationFiles.load(store: $0) } }
+    @objc func exportConfig() { runConfigurationAction { try ConfigurationFiles.save(store: $0, scope: .general) } }
+    @objc func exportUserConfig() { runConfigurationAction { try ConfigurationFiles.save(store: $0, scope: .user) } }
+    @objc func importConfig() {
+        runConfigurationAction { store in
+            guard !settingsDrafts.hasUnappliedChanges else { throw OpenlyError("请先应用或放弃编辑中的设置") }
+            return try ConfigurationFiles.load(store: store)
+        }
+    }
 
     private func runConfigurationAction(_ action: (AppStore) throws -> Bool) {
         showManager()
