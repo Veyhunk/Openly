@@ -43,28 +43,36 @@ struct GeneralPreferencesView: View {
                 HStack(spacing: 12) {
                     ForEach(MenuBarIconStyle.allCases, id: \.self) { style in
                         let selected = menuBarIcon == style
-                        Button {
-                            menuBarIcon = style
-                        } label: {
-                            ZStack(alignment: .bottomTrailing) {
-                                if style == .invisible {
-                                    Text(style.title)
+                        Group {
+                            if style == .invisible {
+                                Button {
+                                    menuBarIcon = style
+                                } label: {
+                                    Color.clear
                                         .frame(width: 52, height: 36)
-                                } else if let image = style.image {
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                            } else if let image = style.image {
+                                Button {
+                                    menuBarIcon = style
+                                } label: {
                                     Image(nsImage: image)
                                         .renderingMode(.template)
                                         .frame(width: 52, height: 36)
+                                        .overlay(alignment: .bottomTrailing) {
+                                            if selected {
+                                                Image(systemName: "checkmark")
+                                                    .font(.caption2.weight(.semibold))
+                                                    .foregroundStyle(Color.accentColor)
+                                                    .padding(4)
+                                            }
+                                        }
+                                        .contentShape(Rectangle())
                                 }
-                                if selected {
-                                    Image(systemName: "checkmark")
-                                        .font(.caption2.weight(.semibold))
-                                        .foregroundStyle(Color.accentColor)
-                                        .padding(4)
-                                }
+                                .buttonStyle(.bordered)
                             }
-                            .contentShape(Rectangle())
                         }
-                        .buttonStyle(.bordered)
                         .accessibilityLabel(style.title)
                         .accessibilityAddTraits(selected ? .isSelected : [])
                     }
@@ -75,8 +83,6 @@ struct GeneralPreferencesView: View {
             } footer: {
                 if !showMenuBarIcon {
                     Text("菜单栏图标已隐藏。再次打开 Openly 即可进入偏好设置。")
-                } else if menuBarIcon == .invisible {
-                    Text("图标完全透明，点击菜单栏中保留的窄空位仍可打开菜单。")
                 } else {
                     Text("后台运行时可从菜单栏打开 Openly。")
                 }
