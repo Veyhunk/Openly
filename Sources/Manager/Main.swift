@@ -341,13 +341,15 @@ struct OpenlyMain {
     }
     func configureStatusItem() {
         if OpenlyPreferences.menuBarIconVisible && (residentBackground || waitingForManagerAfterHiddenLaunch) {
-            let icon = OpenlyPreferences.menuBarIconStyle.image
+            let style = OpenlyPreferences.menuBarIconStyle
             if let statusItem {
-                statusItem.button?.image = icon
+                statusItem.button?.image = style.image
+                statusItem.length = style.statusItemLength
                 return
             }
-            let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-            item.button?.image = icon
+            let item = NSStatusBar.system.statusItem(withLength: style.statusItemLength)
+            item.button?.image = style.image
+            item.button?.setAccessibilityLabel("Openly")
             statusMenu.delegate = self
             populateStatusMenu(statusMenu)
             item.button?.target = self

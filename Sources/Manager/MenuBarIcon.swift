@@ -8,7 +8,12 @@ extension MenuBarIconStyle {
         case .applicationMark: "应用图标（无边框）"
         case .framedApplicationMark: "应用图标（含边框）"
         case .openFrame: "跃出（AG2）"
+        case .invisible: "隐形"
         }
+    }
+
+    var statusItemLength: CGFloat {
+        self == .invisible ? 10 : NSStatusItem.squareLength
     }
 
     var image: NSImage? {
@@ -17,6 +22,7 @@ extension MenuBarIconStyle {
         case .applicationMark: Self.arrowImage
         case .framedApplicationMark: Self.framedImage
         case .openFrame: Self.openFrameImage
+        case .invisible: nil
         }
     }
 

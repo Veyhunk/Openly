@@ -5,6 +5,7 @@ enum MenuBarIconStyle: String, CaseIterable {
     case applicationMark
     case framedApplicationMark
     case openFrame
+    case invisible
 }
 
 @MainActor

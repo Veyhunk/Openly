@@ -47,7 +47,10 @@ struct GeneralPreferencesView: View {
                             menuBarIcon = style
                         } label: {
                             ZStack(alignment: .bottomTrailing) {
-                                if let image = style.image {
+                                if style == .invisible {
+                                    Text(style.title)
+                                        .frame(width: 52, height: 36)
+                                } else if let image = style.image {
                                     Image(nsImage: image)
                                         .renderingMode(.template)
                                         .frame(width: 52, height: 36)
@@ -70,7 +73,13 @@ struct GeneralPreferencesView: View {
             } header: {
                 Text("菜单栏图标")
             } footer: {
-                Text(showMenuBarIcon ? "后台运行时可从菜单栏打开 Openly。" : "菜单栏图标已隐藏。再次打开 Openly 即可进入偏好设置。")
+                if !showMenuBarIcon {
+                    Text("菜单栏图标已隐藏。再次打开 Openly 即可进入偏好设置。")
+                } else if menuBarIcon == .invisible {
+                    Text("图标完全透明，点击菜单栏中保留的窄空位仍可打开菜单。")
+                } else {
+                    Text("后台运行时可从菜单栏打开 Openly。")
+                }
             }
             Section("剪贴板") {
                 LabeledContent("监听状态", value: clipboard.pauseUntil == nil ? "正在监听" : "已暂停")
