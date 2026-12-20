@@ -7,7 +7,9 @@
 
 ## 构建与验证
 
-本项目本机开发沿用现有临时签名方式。
+除非用户明确要求例外，所有调试和发布构建、打包及安装均使用 `Openly Local Code Signing`。执行下列命令前，在同一终端会话中运行 `export OPENLY_SIGNING_IDENTITY=62CA3F0954461F4FF52DA5A7BE10CC91348CF991`。单次例外不改变项目默认设置。
+
+构建前用 `security find-identity -v -p codesigning` 确认该身份可用。用 `codesign --verify --deep --strict <app>` 验证应用，并用 `codesign -d -r- <app>` 核对标识符 `com.openly.app` 和上述证书指纹。证书不可用、签名失败或身份不符时停止，保留已安装版本。
 
 使用 macOS 14+、Swift 6 和 macOS Command Line Tools。
 
