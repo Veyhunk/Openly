@@ -29,6 +29,8 @@ struct OpenlyMain {
     private var appearanceObservation: NSKeyValueObservation?
     var closeWindowExitOverride: Bool?
     var shuttingDown = false
+    private static let permissionRestartArgument = "--restart-for-input-monitoring"
+    private var restartingForPermissions = false
     private var receivedOpen = false
     private var launchFinished = false
     private var waitingForManagerAfterHiddenLaunch = false
@@ -94,6 +96,10 @@ struct OpenlyMain {
             Task { @MainActor [weak self] in self?.refreshApplicationIcon() }
         }
         launchFinished = true
+        if CommandLine.arguments.dropFirst().elementsEqual([Self.permissionRestartArgument]) {
+            showPermissionStatus()
+            return
+        }
         if let launchTrigger { startup.begin(ifEnabledFor: launchTrigger) }
         DispatchQueue.main.async { [weak self] in
             guard let self, !self.receivedOpen, self.managerWindow == nil else { return }
@@ -614,6 +620,39 @@ struct OpenlyMain {
         alert.addButton(withTitle: "继续编辑")
         alert.addButton(withTitle: "放弃更改").hasDestructiveAction = true
         return alert.runModal() == .alertSecondButtonReturn
+    }
+
+    func restartForInputMonitoring() {
+        guard !restartingForPermissions else { return }
+        guard router?.busy != true, store?.busy != true, router?.items.isEmpty != false else {
+            let alert = NSAlert()
+            alert.messageText = "请先完成当前操作并处理待打开的项目，再重启 Openly。"
+            alert.runModal()
+            return
+        }
+        guard confirmDiscardSettings() else { return }
+        restartingForPermissions = true
+        Task {
+            let configuration = NSWorkspace.OpenConfiguration()
+            configuration.createsNewApplicationInstance = true
+            configuration.arguments = [Self.permissionRestartArgument]
+            do {
+                let replacement = try await NSWorkspace.shared.openApplication(
+                    at: Bundle.main.bundleURL, configuration: configuration
+                )
+                guard replacement.processIdentifier != ProcessInfo.processInfo.processIdentifier,
+                      !replacement.isTerminated else {
+                    throw OpenlyError("未能启动新的 Openly 进程。")
+                }
+                shuttingDown = true
+                NSApp.terminate(nil)
+            } catch {
+                restartingForPermissions = false
+                let alert = NSAlert(error: error)
+                alert.messageText = "无法重启 Openly"
+                alert.runModal()
+            }
+        }
     }
 
     @objc func quitOpenly() {

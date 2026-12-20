@@ -27,14 +27,15 @@ struct PermissionSettingsView: View {
                     }
                     permissionRow(
                         "输入监控",
-                        status: permissions.inputMonitoringStatus
+                        status: permissions.inputMonitoringStatus,
+                        showRestart: permissions.needsRestart
                     ) {
                         StartupMonitor.shared.openInputMonitoringSettings()
                     }
                 } header: {
                     Text("应用权限")
                 } footer: {
-                    if permissions.inputMonitoring && !permissions.processHasAccess {
+                    if permissions.needsRestart {
                         Text(OpenlyPermissionService.inputMonitoringRestartMessage)
                     } else if !permissions.inputMonitoring {
                         Text("若系统设置已开启输入监控但仍显示未授权，请退出并重新打开 Openly。更新后若仍然如此，请移除旧条目，再添加当前的 Openly。")
@@ -96,11 +97,19 @@ struct PermissionSettingsView: View {
     private func permissionRow(
         _ title: String,
         status: String,
+        showRestart: Bool = false,
         openSettings: @escaping () -> Void
     ) -> some View {
         LabeledContent(title) {
             HStack {
                 permissionStatusLabel(status)
+                if showRestart {
+                    Button("重启") {
+                        (NSApp.delegate as? OpenlyDelegate)?.restartForInputMonitoring()
+                    }
+                    .accessibilityLabel("重启 Openly")
+                    .help("重启 Openly 以启用输入监控")
+                }
                 Button("打开", action: openSettings)
                     .accessibilityLabel("打开\(title)设置")
             }
@@ -147,9 +156,10 @@ private struct PermissionSnapshot {
     var processHasAccess = OpenlyPermissionService.inputMonitoringGranted
     var freshGrant: Bool?
     var inputMonitoring: Bool { freshGrant ?? processHasAccess }
+    var needsRestart: Bool { inputMonitoring && !processHasAccess }
     var inputMonitoringStatus: String {
         guard inputMonitoring else { return OpenlyPermissionState.missing.label }
-        return processHasAccess ? OpenlyPermissionState.granted.label : "重启后生效"
+        return needsRestart ? "重启后生效" : OpenlyPermissionState.granted.label
     }
 
     var needsAppAuthorization: Bool {
