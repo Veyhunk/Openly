@@ -7,6 +7,8 @@
 
 ## 构建与验证
 
+本项目本机开发沿用现有临时签名方式。
+
 使用 macOS 14+、Swift 6 和 macOS Command Line Tools。
 
 - `swift build` 编译 SwiftPM 目标。用 `python3 scripts/package-app.py debug` 构建完整的 `.build/Openly.app`，发布构建使用 `release`。
