@@ -21,6 +21,7 @@ final class StartupMonitor: NSObject {
     private var deadline = 0.0
     private var heldSince: TimeInterval?
     private var noticeAt: TimeInterval?
+    private var resumeCheck: Task<Void, Never>?
     private var unlockTracker = StartupUnlockTracker()
     private var samplingGap = 0.0
     private var outcomeUncertain = false
@@ -30,17 +31,33 @@ final class StartupMonitor: NSObject {
     func start() {
         refreshLogin()
         let session = StartupSession()
-        if session.isLocked { unlockTracker.lock(in: session) }
+        if !session.isForeground {
+            unlockTracker.leave()
+        } else if session.isLocked {
+            unlockTracker.lock(in: session)
+        }
         NSWorkspace.shared.notificationCenter.addObserver(
             self, selector: #selector(sessionResigned),
             name: NSWorkspace.sessionDidResignActiveNotification, object: nil
         )
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(sessionReturned),
+            name: NSWorkspace.sessionDidBecomeActiveNotification, object: nil
+        )
         let center = DistributedNotificationCenter.default()
+        let account = String(getuid())
+        center.addObserver(self, selector: #selector(sessionResigned),
+                           name: .init("com.apple.sessionDidMoveOffConsole"), object: account)
+        center.addObserver(self, selector: #selector(sessionReturned),
+                           name: .init("com.apple.sessionDidMoveOnConsole"), object: account)
         center.addObserver(self, selector: #selector(screenLocked), name: .init("com.apple.screenIsLocked"), object: nil)
         center.addObserver(self, selector: #selector(screenUnlocked), name: .init("com.apple.screenIsUnlocked"), object: nil)
     }
 
     func stop() {
+        resumeCheck?.cancel()
+        resumeCheck = nil
+        unlockTracker = StartupUnlockTracker()
         endRound()
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         DistributedNotificationCenter.default().removeObserver(self)
@@ -103,17 +120,72 @@ final class StartupMonitor: NSObject {
     }
 
     @objc private func screenLocked() {
-        unlockTracker.lock(in: StartupSession())
+        let session = StartupSession()
+        guard session.isForeground else {
+            logger.notice("忽略锁屏：本账户不在前台")
+            return
+        }
+        resumeCheck?.cancel()
+        resumeCheck = nil
+        unlockTracker.lock(in: session)
+        logger.notice("本账户锁屏")
         if listening || permissionCheck != nil { endRound("屏幕已锁定，本轮监听结束") }
     }
 
     @objc private func sessionResigned() {
+        guard unlockTracker.state != .away else { return }
+        unlockTracker.leave()
+        resumeCheck?.cancel()
+        resumeCheck = nil
+        logger.notice("本账户切出，取消待确认的解锁")
         if listening || permissionCheck != nil { endRound("账户已切换，本轮监听结束") }
     }
 
+    @objc private func sessionReturned() {
+        unlockTracker.returnToConsole()
+        scheduleResumeCheck("账户切回")
+    }
+
     @objc private func screenUnlocked() {
-        guard unlockTracker.unlock(in: StartupSession()) else { return }
-        begin(ifEnabledFor: .unlock)
+        scheduleResumeCheck("屏幕解锁")
+    }
+
+    private func scheduleResumeCheck(_ source: String) {
+        guard unlockTracker.pending else {
+            if unlockTracker.state == .away {
+                logger.notice("忽略\(source, privacy: .public)：账户已切出")
+            } else {
+                logger.notice("忽略\(source, privacy: .public)：没有待处理的锁屏或切换")
+            }
+            return
+        }
+        guard resumeCheck == nil else {
+            logger.notice("合并重复通知：\(source, privacy: .public)")
+            return
+        }
+        // 切出时系统可能先发送解锁，再发送离开前台通知。
+        resumeCheck = Task { [weak self] in
+            for attempt in 1...4 {
+                do { try await Task.sleep(for: .milliseconds(200)) }
+                catch { return }
+                guard !Task.isCancelled, let self else { return }
+                let session = StartupSession()
+                if self.unlockTracker.unlock(in: session) {
+                    self.resumeCheck = nil
+                    guard self.settings.listens(for: .unlock) else {
+                        self.logger.notice("忽略\(source, privacy: .public)：未开启解锁监听")
+                        return
+                    }
+                    self.logger.notice("确认\(source, privacy: .public)：本账户在前台且已解锁")
+                    self.begin(ifEnabledFor: .unlock)
+                    return
+                }
+                if attempt == 4 {
+                    self.resumeCheck = nil
+                    self.logger.notice("忽略\(source, privacy: .public)：前台=\(session.isForeground)，锁定=\(session.isLocked)")
+                }
+            }
+        }
     }
 
     func begin(ifEnabledFor trigger: StartupListeningTrigger) {

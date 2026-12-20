@@ -15,15 +15,29 @@ struct StartupSession {
 }
 
 struct StartupUnlockTracker {
-    private var awaitingUnlock = false
-
-    mutating func lock(in session: StartupSession) {
-        if session.isForeground { awaitingUnlock = true }
+    enum State {
+        case active, locked, away, returning
     }
 
+    private(set) var state: State = .active
+
+    mutating func lock(in session: StartupSession) {
+        if session.isForeground && state != .away { state = .locked }
+    }
+
+    mutating func leave() {
+        state = .away
+    }
+
+    mutating func returnToConsole() {
+        if state == .away { state = .returning }
+    }
+
+    var pending: Bool { state == .locked || state == .returning }
+
     mutating func unlock(in session: StartupSession) -> Bool {
-        guard awaitingUnlock, session.canListen else { return false }
-        awaitingUnlock = false
+        guard pending, session.canListen else { return false }
+        state = .active
         return true
     }
 }

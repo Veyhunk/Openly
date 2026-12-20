@@ -29,6 +29,38 @@ import Foundation
         XCTAssertTrue(tracker.unlock(in: current))
     }
 
+    func testStartupAccountReturn() {
+        let current = StartupSession([
+            kCGSessionUserIDKey as String: getuid(),
+            kCGSessionOnConsoleKey as String: true
+        ])
+        let locked = StartupSession([
+            kCGSessionUserIDKey as String: getuid(),
+            kCGSessionOnConsoleKey as String: true,
+            "CGSSessionScreenIsLocked": true
+        ])
+        var tracker = StartupUnlockTracker()
+        tracker.returnToConsole()
+        XCTAssertFalse(tracker.unlock(in: current))
+        tracker.lock(in: locked)
+        tracker.leave()
+        XCTAssertFalse(tracker.unlock(in: current))
+        tracker.returnToConsole()
+        XCTAssertFalse(tracker.unlock(in: StartupSession(nil)))
+        XCTAssertFalse(tracker.unlock(in: locked))
+        XCTAssertTrue(tracker.unlock(in: current))
+        tracker.returnToConsole()
+        XCTAssertFalse(tracker.unlock(in: current))
+
+        tracker.leave()
+        tracker.returnToConsole()
+        tracker.leave()
+        XCTAssertFalse(tracker.unlock(in: current))
+        tracker.returnToConsole()
+        XCTAssertTrue(tracker.unlock(in: current))
+        XCTAssertFalse(tracker.unlock(in: current))
+    }
+
     func testOpeningPermissionAssessment() {
         func evaluate(_ option: RouteOption, chromium: Bool = true, accessibility: Bool = true,
                       automation: Bool = true, profiles: BrowserProfileAccessState = .available,
@@ -527,6 +559,7 @@ func XCTAssertThrowsError<T>(_ expression: @autoclosure () throws -> T) { do { _
         if CommandLine.arguments.contains("--integration") || CommandLine.arguments.contains("--legacy-probe") { try await SystemChecks.run(); return }
         let tests = RoutingTests()
         tests.testStartupUnlock()
+        tests.testStartupAccountReturn()
         tests.testOpeningPermissionAssessment()
         try await tests.testTrialOpeningPreservesRequestsAndCounts()
         try tests.testBrowserExtensionVersionComparison()
@@ -560,6 +593,6 @@ func XCTAssertThrowsError<T>(_ expression: @autoclosure () throws -> T) { do { _
         tests.testBrowserCardsEnumerateProfilesWindowsAndGroups()
         tests.testBrowserWindowSourcesPreferExtensionThenAutomationThenAX()
         tests.testExtensionWindowIdentityMatchesOnlyWithinBrowserProcess()
-        print("PASS: 34 startup, routing, permission, trial, recovery, import, isolation, queue and clipboard checks")
+        print("PASS: 35 startup, routing, permission, trial, recovery, import, isolation, queue and clipboard checks")
     }
 }
