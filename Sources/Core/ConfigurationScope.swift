@@ -22,7 +22,7 @@ enum ConfigurationScope: String, CaseIterable {
         "startup": ["listeningEnabled", "loginEnabled", "directLaunchEnabled", "unlockEnabled", "fileLaunchEnabled",
                     "linkLaunchEnabled", "duration", "triggerHoldDuration", "listeningStartNotice", "triggerNotice",
                     "timeoutNotice", "noticeSize", "noticeStyle", "customWidth", "customHeight", "slideInEnabled",
-                    "midpointFlashEnabled"]
+                    "midpointFlashEnabled", "noticeSounds"]
     ]
 
     typealias Fields = [String: Any]

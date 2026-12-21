@@ -1,46 +1,6 @@
 import Cocoa
 import QuartzCore
 
-enum NoticeStyle: String, Codable, CaseIterable {
-    case liquidGlass, popover, hud
-
-    var label: String {
-        switch self {
-        case .liquidGlass: return "液态玻璃"
-        case .popover: return "毛玻璃"
-        case .hud: return "深色磨砂"
-        }
-    }
-
-    static var preferred: NoticeStyle {
-        if #available(macOS 26, *) { return .liquidGlass }
-        return .popover
-    }
-}
-
-enum NoticeSize: String, Codable, CaseIterable {
-    case small, medium, large, custom
-
-    var label: String {
-        switch self {
-        case .small: return "小"
-        case .medium: return "中"
-        case .large: return "大"
-        case .custom: return "自定义"
-        }
-    }
-
-    func dimensions(width: Int, height: Int) -> NSSize {
-        switch self {
-        case .small: return NSSize(width: 280, height: 76)
-        case .medium: return NSSize(width: 360, height: 92)
-        case .large: return NSSize(width: 480, height: 128)
-        case .custom:
-            return NSSize(width: min(max(width, 200), 1200), height: min(max(height, 76), 600))
-        }
-    }
-}
-
 @MainActor
 final class OverlayNoticeController {
     static let shared = OverlayNoticeController()

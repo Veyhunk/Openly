@@ -1,5 +1,45 @@
 import Cocoa
 
+enum NoticeStyle: String, Codable, CaseIterable {
+    case liquidGlass, popover, hud
+
+    var label: String {
+        switch self {
+        case .liquidGlass: return "液态玻璃"
+        case .popover: return "毛玻璃"
+        case .hud: return "深色磨砂"
+        }
+    }
+
+    static var preferred: NoticeStyle {
+        if #available(macOS 26, *) { return .liquidGlass }
+        return .popover
+    }
+}
+
+enum NoticeSize: String, Codable, CaseIterable {
+    case small, medium, large, custom
+
+    var label: String {
+        switch self {
+        case .small: return "小"
+        case .medium: return "中"
+        case .large: return "大"
+        case .custom: return "自定义"
+        }
+    }
+
+    func dimensions(width: Int, height: Int) -> NSSize {
+        switch self {
+        case .small: return NSSize(width: 280, height: 76)
+        case .medium: return NSSize(width: 360, height: 92)
+        case .large: return NSSize(width: 480, height: 128)
+        case .custom:
+            return NSSize(width: min(max(width, 200), 1200), height: min(max(height, 76), 600))
+        }
+    }
+}
+
 struct ScriptAction: Codable, Equatable {
     var enabled = false
     var path = ""
@@ -37,6 +77,7 @@ struct MonitorPreferences: Codable, Equatable {
     var triggerNotice = true
     var timeoutNotice = true
 
+    var noticeSounds = StartupSounds()
     var noticeTitle = "系统启动"
     var startMessage = "启动中...."
     var triggerMessage = "启动成功"
@@ -58,7 +99,7 @@ struct MonitorPreferences: Codable, Equatable {
         case listeningEnabled
         case loginEnabled, directLaunchEnabled, unlockEnabled, fileLaunchEnabled, linkLaunchEnabled
         case duration, triggerHoldDuration, shiftAction, timeoutAction, listeningStartNotice, triggerNotice, timeoutNotice
-        case noticeTitle, startMessage, triggerMessage, timeoutMessage
+        case noticeSounds, noticeTitle, startMessage, triggerMessage, timeoutMessage
         case noticeSize, noticeStyle, customWidth, customHeight
         case slideInEnabled, midpointFlashEnabled
     }
@@ -84,6 +125,7 @@ struct MonitorPreferences: Codable, Equatable {
         listeningStartNotice = try values.decodeIfPresent(Bool.self, forKey: .listeningStartNotice) ?? false
         triggerNotice = try values.decodeIfPresent(Bool.self, forKey: .triggerNotice) ?? true
         timeoutNotice = try values.decodeIfPresent(Bool.self, forKey: .timeoutNotice) ?? true
+        noticeSounds = try values.decodeIfPresent(StartupSounds.self, forKey: .noticeSounds) ?? StartupSounds()
         noticeTitle = try values.decodeIfPresent(String.self, forKey: .noticeTitle) ?? noticeTitle
         startMessage = try values.decodeIfPresent(String.self, forKey: .startMessage) ?? startMessage
         triggerMessage = try values.decodeIfPresent(String.self, forKey: .triggerMessage) ?? triggerMessage

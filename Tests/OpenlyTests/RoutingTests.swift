@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import Carbon
 import Foundation
 
@@ -9,7 +10,7 @@ import Foundation
             ["version": 1, "closeWindowBehavior": value, "lastBrowserAppID": value,
              "routing": ["order": value, "tools": [value]] as Fields,
              "clipboard": ["cleanup": value, "rules": [value], "commandDirectory": value] as Fields,
-             "startup": ["duration": value, "shiftAction": ["path": value]] as Fields]
+             "startup": ["duration": value, "noticeSounds": ["shift": value], "shiftAction": ["path": value]] as Fields]
         }
         let source = fixture("source")
         let local = fixture("local")
@@ -26,12 +27,40 @@ import Foundation
             XCTAssertEqual(merged["lastBrowserAppID"] as? String, general ? "local" : "source")
             XCTAssertEqual((merged["routing"] as! Fields)["tools"] as? [String], [general ? "local" : "source"])
             XCTAssertEqual((merged["clipboard"] as! Fields)["cleanup"] as? String, general ? "source" : "local")
+            let startup = merged["startup"] as! Fields
+            XCTAssertEqual((startup["noticeSounds"] as! Fields)["shift"] as? String, general ? "source" : "local")
             var mixed = doc
             var fields = exported
             fields[general ? "associations" : "dockIconVisible"] = true
             mixed["settings"] = fields
             XCTAssertThrowsError(try scope.merged(mixed, over: local))
         }
+    }
+
+    func testStartupSounds() throws {
+        var prefs = MonitorPreferences()
+        var fields = try JSONSerialization.jsonObject(with: JSONEncoder().encode(prefs)) as! ConfigurationScope.Fields
+        fields.removeValue(forKey: "noticeSounds")
+        let old = try JSONDecoder().decode(MonitorPreferences.self, from: JSONSerialization.data(withJSONObject: fields))
+        XCTAssertEqual(old, prefs)
+        XCTAssertNil(old.noticeSounds.selection(for: .start))
+        prefs.noticeSounds.enabled = true
+        prefs.noticeSounds.timeout = ""
+        XCTAssertEqual(prefs.noticeSounds.selection(for: .start), "Pop.aiff")
+        XCTAssertEqual(prefs.noticeSounds.selection(for: .shift), "Glass.aiff")
+        XCTAssertNil(prefs.noticeSounds.selection(for: .timeout))
+        let restored = try JSONDecoder().decode(MonitorPreferences.self, from: JSONEncoder().encode(prefs))
+        XCTAssertEqual(restored, prefs)
+        let sounds = StartupSound.discover()
+        XCTAssertEqual(Set(sounds.map(\.id)).count, sounds.count)
+        XCTAssertTrue(sounds.contains { $0.id == "Glass.aiff" && $0.matches("glass") && $0.matches("提醒") })
+        XCTAssertNil(StartupSound.resolve("", in: sounds))
+        XCTAssertEqual(StartupSound.resolve("missing", in: sounds)?.group, "系统提醒音")
+        for sound in sounds {
+            let player = try AVAudioPlayer(contentsOf: sound.url)
+            XCTAssertTrue(player.duration > 0)
+        }
+        print("可用系统音效共 \(sounds.count) 个")
     }
 
     func testStartupUnlock() {
@@ -590,6 +619,7 @@ func XCTAssertThrowsError<T>(_ expression: @autoclosure () throws -> T) { do { _
         if CommandLine.arguments.contains("--integration") || CommandLine.arguments.contains("--legacy-probe") { try await SystemChecks.run(); return }
         let tests = RoutingTests()
         try tests.testConfigurationScopes()
+        try tests.testStartupSounds()
         tests.testStartupUnlock()
         tests.testStartupAccountReturn()
         tests.testOpeningPermissionAssessment()
@@ -625,6 +655,6 @@ func XCTAssertThrowsError<T>(_ expression: @autoclosure () throws -> T) { do { _
         tests.testBrowserCardsEnumerateProfilesWindowsAndGroups()
         tests.testBrowserWindowSourcesPreferExtensionThenAutomationThenAX()
         tests.testExtensionWindowIdentityMatchesOnlyWithinBrowserProcess()
-        print("PASS: 36 configuration, startup, routing, permission, trial, recovery, import, isolation, queue and clipboard checks")
+        print("PASS: 37 configuration, startup, routing, permission, trial, recovery, import, isolation, queue and clipboard checks")
     }
 }

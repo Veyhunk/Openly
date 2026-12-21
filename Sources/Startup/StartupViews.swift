@@ -172,10 +172,12 @@ struct StartupNoticeSettingsView: View {
                 Toggle("展示过半时闪烁 3 次", isOn: $draft.midpointFlashEnabled)
             }
 
+            StartupSoundSection(settings: $draft.noticeSounds)
+
             Section("通知内容") {
-                notice("监听开始", enabled: $draft.listeningStartNotice, message: $draft.startMessage)
-                notice("检测到 Shift", enabled: $draft.triggerNotice, message: $draft.triggerMessage)
-                notice("监听超时", enabled: $draft.timeoutNotice, message: $draft.timeoutMessage)
+                notice(.start, enabled: $draft.listeningStartNotice, message: $draft.startMessage)
+                notice(.shift, enabled: $draft.triggerNotice, message: $draft.triggerMessage)
+                notice(.timeout, enabled: $draft.timeoutNotice, message: $draft.timeoutMessage)
             }
 
             Section {
@@ -191,12 +193,12 @@ struct StartupNoticeSettingsView: View {
         .onChange(of: draft) { applyNoticeChanges() }
     }
 
-    private func notice(_ title: String, enabled: Binding<Bool>, message: Binding<String>) -> some View {
+    private func notice(_ event: StartupNoticeEvent, enabled: Binding<Bool>, message: Binding<String>) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Toggle(title, isOn: enabled)
+            Toggle(event.rawValue, isOn: enabled)
             HStack {
                 TextField("通知内容", text: message)
-                Button("预览") { monitor.preview(draft, message: message.wrappedValue) }
+                Button("预览") { monitor.preview(draft, event: event) }
             }
         }
     }
@@ -210,6 +212,7 @@ struct StartupNoticeSettingsView: View {
         saved.listeningStartNotice = draft.listeningStartNotice
         saved.triggerNotice = draft.triggerNotice
         saved.timeoutNotice = draft.timeoutNotice
+        saved.noticeSounds = draft.noticeSounds
         saved.noticeTitle = draft.noticeTitle
         saved.startMessage = draft.startMessage
         saved.triggerMessage = draft.triggerMessage

@@ -82,6 +82,10 @@ final class StartupMonitor: NSObject {
     func update(_ newSettings: MonitorPreferences, endActiveRound: Bool = true) {
         guard newSettings != settings else { return }
         if listening && endActiveRound { endRound("设置已更新，本轮监听结束") }
+        if settings.noticeSounds.enabled && !newSettings.noticeSounds.enabled {
+            StartupSoundService.shared.play(nil)
+        }
+        round.noticeSounds = newSettings.noticeSounds
         settings = newSettings
         settings.save()
         if endActiveRound { NotificationCenter.default.post(name: OpenlyPreferences.didChange, object: nil) }
@@ -279,7 +283,7 @@ final class StartupMonitor: NSObject {
         let now = ProcessInfo.processInfo.systemUptime
         if let noticeAt, now >= noticeAt, now < deadline, listening {
             self.noticeAt = nil
-            preview(round, message: round.startMessage, duration: deadline - now)
+            preview(round, event: .start, duration: deadline - now)
         }
     }
 
@@ -314,7 +318,7 @@ final class StartupMonitor: NSObject {
         }
         endRound(matched ? "已检测到 Shift" : "等待结束：未检测到 Shift")
         if matched ? round.triggerNotice : round.timeoutNotice {
-            preview(round, message: matched ? round.triggerMessage : round.timeoutMessage)
+            preview(round, event: matched ? .shift : .timeout)
         }
         run(matched ? round.shiftAction : round.timeoutAction)
     }
@@ -334,7 +338,13 @@ final class StartupMonitor: NSObject {
         if let message { report(message) }
     }
 
-    func preview(_ preferences: MonitorPreferences, message: String, duration: TimeInterval = 5) {
+    func preview(_ preferences: MonitorPreferences, event: StartupNoticeEvent, duration: TimeInterval = 5) {
+        let message = switch event {
+        case .start: preferences.startMessage
+        case .shift: preferences.triggerMessage
+        case .timeout: preferences.timeoutMessage
+        }
+        StartupSoundService.shared.play(preferences.noticeSounds.selection(for: event))
         OverlayNoticeController.shared.show(title: preferences.noticeTitle, message: message,
             size: preferences.noticeDimensions, style: preferences.noticeStyle, slideIn: preferences.slideInEnabled,
             midpointFlash: preferences.midpointFlashEnabled, duration: duration)
