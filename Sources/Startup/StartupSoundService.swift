@@ -137,22 +137,50 @@ struct StartupSound: Identifiable, Sendable {
     }
 }
 
+// Bluetooth output can take longer to start than the Shift sampling limit.
+// Keep the entire player lifecycle on one actor, off the main run loop.
+private actor StartupAudioPlayback {
+    private let makePlayer: @Sendable (URL) throws -> AVAudioPlayer
+    private var player: AVAudioPlayer?
+
+    init(makePlayer: @escaping @Sendable (URL) throws -> AVAudioPlayer) {
+        self.makePlayer = makePlayer
+    }
+
+    func replace(with url: URL?) {
+        guard !Task.isCancelled else { return }
+        player?.stop()
+        player = nil
+        guard let url, !Task.isCancelled,
+              let next = try? makePlayer(url), !Task.isCancelled else { return }
+        player = next
+        next.play()
+    }
+}
+
 @MainActor
 final class StartupSoundService {
     static let shared = StartupSoundService()
-    private var player: AVAudioPlayer?
+    private let playback: StartupAudioPlayback
     private var pending: Task<Void, Never>?
 
-    func play(_ id: String?) {
+    init(makePlayer: @escaping @Sendable (URL) throws -> AVAudioPlayer = { try AVAudioPlayer(contentsOf: $0) }) {
+        playback = StartupAudioPlayback(makePlayer: makePlayer)
+    }
+
+    @discardableResult
+    func play(_ id: String?) -> Task<Void, Never> {
         pending?.cancel()
-        player?.stop()
-        player = nil
-        guard let id, !id.isEmpty else { return }
-        pending = Task {
+        let request = Task { [playback] in
+            guard let id, !id.isEmpty else {
+                await playback.replace(with: nil)
+                return
+            }
             let sounds = await StartupSound.catalog.value
-            guard !Task.isCancelled, let sound = StartupSound.resolve(id, in: sounds) else { return }
-            player = try? AVAudioPlayer(contentsOf: sound.url)
-            player?.play()
+            guard !Task.isCancelled else { return }
+            await playback.replace(with: StartupSound.resolve(id, in: sounds)?.url)
         }
+        pending = request
+        return request
     }
 }
