@@ -63,6 +63,35 @@ import Foundation
         print("可用系统音效共 \(sounds.count) 个")
     }
 
+    func testSlowAudioDoesNotBlockShiftSampling() async throws {
+        let (starts, signal) = AsyncStream<ContinuousClock.Instant>.makeStream()
+        let service = StartupSoundService { _ in
+            signal.yield(.now)
+            Thread.sleep(forTimeInterval: 0.65)
+            throw CocoaError(.fileReadUnknown)
+        }
+        let first = service.play("Pop.aiff")
+        let completion = Task {
+            await first.value
+            signal.finish()
+        }
+        var iterator = starts.makeAsyncIterator()
+        guard let start = await iterator.next() else { fatalError("Missing audio request") }
+        var previous = start
+        var samples = 0
+        repeat {
+            try await Task.sleep(for: .milliseconds(50))
+            let now = ContinuousClock.now
+            XCTAssertTrue(previous.duration(to: now) < .milliseconds(500))
+            previous = now
+            samples += 1
+        } while start.duration(to: previous) < .milliseconds(650)
+        await completion.value
+        XCTAssertTrue(samples > 1)
+        await service.play(nil).value
+        print("模拟音频启动 650 ms，主线程完成 \(samples) 次采样")
+    }
+
     func testStartupUnlock() {
         func session(_ uid: uid_t, foreground: Bool = true, locked: Bool = false) -> StartupSession {
             StartupSession([
@@ -620,6 +649,7 @@ func XCTAssertThrowsError<T>(_ expression: @autoclosure () throws -> T) { do { _
         let tests = RoutingTests()
         try tests.testConfigurationScopes()
         try tests.testStartupSounds()
+        try await tests.testSlowAudioDoesNotBlockShiftSampling()
         tests.testStartupUnlock()
         tests.testStartupAccountReturn()
         tests.testOpeningPermissionAssessment()
@@ -655,6 +685,6 @@ func XCTAssertThrowsError<T>(_ expression: @autoclosure () throws -> T) { do { _
         tests.testBrowserCardsEnumerateProfilesWindowsAndGroups()
         tests.testBrowserWindowSourcesPreferExtensionThenAutomationThenAX()
         tests.testExtensionWindowIdentityMatchesOnlyWithinBrowserProcess()
-        print("PASS: 37 configuration, startup, routing, permission, trial, recovery, import, isolation, queue and clipboard checks")
+        print("PASS: 38 configuration, startup, routing, permission, trial, recovery, import, isolation, queue and clipboard checks")
     }
 }
