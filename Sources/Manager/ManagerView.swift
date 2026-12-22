@@ -34,7 +34,7 @@ final class SettingsDrafts {
 
     var hasUnappliedChanges: Bool {
         let current = StartupMonitor.shared.settings
-        return startupDuration.map { !SecondsStepperRow.isValid($0, in: 1...300) } == true
+        return startupDuration.map { !SecondsStepperRow.isValid($0, in: 0...300) } == true
             || shiftHoldDuration.map { !SecondsStepperRow.isValid($0, in: 0.1...30) } == true
             || startup.map { StartupSettingsView.settingsToApply($0, over: current) != current } == true
             || replacementRules.map { $0 != ClipboardController.shared.configuration.rules } == true

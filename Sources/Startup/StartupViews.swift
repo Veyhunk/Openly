@@ -6,7 +6,7 @@ struct StartupSettingsView: View {
     @Bindable var drafts: SettingsDrafts
     let openLoginSettings: () -> Void
     private var hasValidNumbers: Bool {
-        drafts.startupDuration.map { SecondsStepperRow.isValid($0, in: 1...300) } != false
+        drafts.startupDuration.map { SecondsStepperRow.isValid($0, in: 0...300) } != false
             && drafts.shiftHoldDuration.map { SecondsStepperRow.isValid($0, in: 0.1...30) } != false
     }
 
@@ -47,7 +47,9 @@ struct StartupSettingsView: View {
             }
 
             Section("监听参数") {
-                SecondsStepperRow(title: "监听时长", value: draft.duration, range: 1...300, draftInput: $drafts.startupDuration)
+                SecondsStepperRow(title: "监听时长", value: draft.duration, range: 0...300, draftInput: $drafts.startupDuration)
+                Text("设为 0 秒时，立即执行「超时后执行」动作，跳过 Shift 监听、浮层和提示音。")
+                    .foregroundStyle(.secondary)
                 SecondsStepperRow(title: "Shift 持续时长", value: draft.triggerHoldDuration, range: 0.1...30,
                                   step: 0.1, draftInput: $drafts.shiftHoldDuration)
                 Text(monitor.status)
@@ -91,7 +93,7 @@ struct StartupSettingsView: View {
         settings.unlockEnabled = draft.unlockEnabled
         settings.fileLaunchEnabled = draft.fileLaunchEnabled
         settings.linkLaunchEnabled = draft.linkLaunchEnabled
-        settings.duration = draft.duration.isFinite ? min(max(draft.duration, 1), 300) : 5
+        settings.duration = draft.duration.isFinite ? min(max(draft.duration, 0), 300) : 5
         settings.triggerHoldDuration = draft.triggerHoldDuration.isFinite
             ? min(max(draft.triggerHoldDuration, 0.1), 30) : 1
         settings.shiftAction = draft.shiftAction
@@ -233,7 +235,7 @@ struct StartupToolsView: View {
     var body: some View {
         Form {
             Section("手动监听") {
-                Button("开始监听 Shift") { monitor.begin() }
+                Button(monitor.settings.duration == 0 ? "立即执行超时动作" : "开始监听 Shift") { monitor.begin() }
                     .disabled(monitor.listening)
                 Text(monitor.status)
                     .foregroundStyle(.secondary)

@@ -14,7 +14,7 @@
 使用 macOS 14+、Swift 6 和 macOS Command Line Tools。
 
 - `swift build` 编译 SwiftPM 目标。用 `python3 scripts/package-app.py debug` 构建完整的 `.build/Openly.app`，发布构建使用 `release`。
-- `bash scripts/test.sh` 编译 Swift 断言测试并运行 Python 桥接测试。新增 Swift 用例沿用 `test...` 方法命名并接入测试入口。先完成 debug 打包，再用 `bash scripts/test.sh --integration` 验证文件关联接管与恢复。
+- `bash scripts/test.sh` 编译 Swift 断言测试并运行 Python 桥接测试。新增 Swift 用例沿用 `test...` 方法命名并接入测试入口。日常更新运行普通测试后直接安装，跳过会触发「Openly Test Original」系统确认框的文件关联集成测试。
 - 修改浏览器扩展后运行 `node scripts/test-browser-extension.cjs`。提交前运行 `git diff --check`。
 - 每次修改应用代码或资源后，用 `bash scripts/install-app.sh --force` 重新打包、更新 `/Applications/Openly.app` 并验证启动。安装、启动和 UI 验收前，确认已退出所有 Openly 实例和桥接进程，再启动唯一的目标构建。安装脚本清理失败时应退出，安装完成后应提示人工检查权限。
 

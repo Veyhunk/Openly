@@ -204,6 +204,10 @@ final class StartupMonitor: NSObject {
     func begin(_ reason: String = "手动", noticeDelay: TimeInterval = 0) {
         guard StartupSession().canListen else { return }
         endRound()
+        if settings.duration == 0 {
+            run(settings.timeoutAction)
+            return
+        }
         guard OpenlyPermissionService.inputMonitoringGranted else {
             report("正在检查输入监控授权")
             permissionCheck = Task { [weak self] in
@@ -230,7 +234,7 @@ final class StartupMonitor: NSObject {
         round = settings
         listening = true
         let now = ProcessInfo.processInfo.systemUptime
-        let duration = round.duration.isFinite ? min(max(round.duration, 1), 300) : 5
+        let duration = round.duration.isFinite ? min(max(round.duration, 0), 300) : 5
         deadline = now + duration
         noticeAt = round.listeningStartNotice ? now + noticeDelay : nil
         heldSince = nil
