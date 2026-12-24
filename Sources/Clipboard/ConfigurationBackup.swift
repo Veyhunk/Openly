@@ -45,7 +45,7 @@ struct ConfigurationBackup: Codable {
               ["keep", "exit", "ask"].contains(closeWindowBehavior),
               lightweightDelaySeconds >= 0 else { throw OpenlyError("配置版本或设置值无效") }
         if let startup {
-            guard (1...300).contains(startup.duration), (0.1...30).contains(startup.triggerHoldDuration) else {
+            guard (0...300).contains(startup.duration), (0.1...30).contains(startup.triggerHoldDuration) else {
                 throw OpenlyError("启动监听时间无效")
             }
         }

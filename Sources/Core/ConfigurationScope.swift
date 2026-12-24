@@ -20,7 +20,7 @@ enum ConfigurationScope: String, CaseIterable {
                       "duration", "corner", "websiteChooserFirst", "portalUpdateMode", "portalMergeDeduplication",
                       "portalRemovesDefaultOpenedItems", "portalRemovesOpenlyItems"],
         "startup": ["listeningEnabled", "loginEnabled", "directLaunchEnabled", "unlockEnabled", "fileLaunchEnabled",
-                    "linkLaunchEnabled", "duration", "triggerHoldDuration", "listeningStartNotice", "triggerNotice",
+                    "linkLaunchEnabled", "screenContentProtection", "duration", "triggerHoldDuration", "listeningStartNotice", "triggerNotice",
                     "timeoutNotice", "noticeSize", "noticeStyle", "customWidth", "customHeight", "slideInEnabled",
                     "midpointFlashEnabled", "noticeSounds"]
     ]

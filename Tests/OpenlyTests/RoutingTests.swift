@@ -92,6 +92,36 @@ import Foundation
         print("模拟音频启动 650 ms，主线程完成 \(samples) 次采样")
     }
 
+    func testScreenContentProtection() throws {
+        var settings = MonitorPreferences()
+        XCTAssertFalse(settings.screenContentProtection)
+        settings.screenContentProtection = true
+        XCTAssertFalse(settings.protectsScreen)
+        settings.listeningEnabled = true
+        XCTAssertTrue(settings.automaticListening)
+        XCTAssertTrue(settings.protectsScreen)
+        settings.timeoutAction = ScriptAction(enabled: true, path: "/tmp/Countdown.app", arguments: " --slow")
+        settings.duration = 0
+        XCTAssertFalse(settings.waitsForCountdown)
+        settings.unlockEnabled = true
+        XCTAssertTrue(settings.waitsForCountdown)
+        let data = try JSONEncoder().encode(settings)
+        XCTAssertEqual(try JSONDecoder().decode(MonitorPreferences.self, from: data), settings)
+        settings.timeoutAction.arguments = "--slow-test"
+        XCTAssertTrue(settings.waitsForCountdown)
+        settings.timeoutAction.arguments = "--slow-extra"
+        XCTAssertFalse(settings.waitsForCountdown)
+        settings.timeoutAction.arguments = "--slow"
+        settings.duration = 5
+        XCTAssertFalse(settings.waitsForCountdown)
+        settings.duration = 0
+        settings.timeoutAction.enabled = false
+        XCTAssertFalse(settings.waitsForCountdown)
+        settings.timeoutAction.enabled = true
+        settings.screenContentProtection = false
+        XCTAssertFalse(settings.waitsForCountdown)
+    }
+
     func testStartupScreenActions() throws {
         var settings = MonitorPreferences()
         settings.duration = 0
@@ -100,7 +130,7 @@ import Foundation
         settings.timeoutAction = ScriptAction(enabled: true, path: "/tmp/timeout.sh")
         let data = try JSONEncoder().encode(settings)
         var legacy = try JSONSerialization.jsonObject(with: data) as! [String: Any]
-        for key in ["lockAction", "unlockAction", "stopLockScriptOnUnlock"] {
+        for key in ["lockAction", "unlockAction", "stopLockScriptOnUnlock", "screenContentProtection"] {
             legacy.removeValue(forKey: key)
         }
         let old = try JSONSerialization.data(withJSONObject: legacy)
@@ -709,6 +739,7 @@ func XCTAssertThrowsError<T>(_ expression: @autoclosure () throws -> T) { do { _
         try tests.testConfigurationScopes()
         try tests.testStartupSounds()
         try await tests.testSlowAudioDoesNotBlockShiftSampling()
+        try tests.testScreenContentProtection()
         try tests.testStartupScreenActions()
         tests.testStartupUnlock()
         tests.testStartupAccountReturn()
@@ -746,6 +777,6 @@ func XCTAssertThrowsError<T>(_ expression: @autoclosure () throws -> T) { do { _
         tests.testBrowserCardsEnumerateProfilesWindowsAndGroups()
         tests.testBrowserWindowSourcesPreferExtensionThenAutomationThenAX()
         tests.testExtensionWindowIdentityMatchesOnlyWithinBrowserProcess()
-        print("PASS: 40 configuration, startup, routing, permission, trial, recovery, import, isolation, queue and clipboard checks")
+        print("PASS: 41 configuration, startup, routing, permission, trial, recovery, import, isolation, queue and clipboard checks")
     }
 }

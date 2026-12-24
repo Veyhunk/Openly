@@ -46,6 +46,13 @@ struct StartupSettingsView: View {
                 }
             }
 
+            Section {
+                Toggle("锁屏解锁后提供屏幕内容保护", isOn: draft.screenContentProtection)
+            } footer: {
+                Text("启动保护开启时，锁屏后用黑色遮罩覆盖所有显示器。解锁监听为 0 秒且超时动作使用 --slow 或 --slow-test 时，等倒计时黑屏就绪后移除遮罩，最多等待 5 秒。其他情况在确认解锁后移除。")
+                    .foregroundStyle(.secondary)
+            }
+
             Section("监听参数") {
                 SecondsStepperRow(title: "监听时长", value: draft.duration, range: 0...300, draftInput: $drafts.startupDuration)
                 Text("设为 0 秒时，立即执行「超时后执行」动作，跳过 Shift 监听、浮层和提示音。")
@@ -112,6 +119,7 @@ struct StartupSettingsView: View {
         settings.duration = draft.duration.isFinite ? min(max(draft.duration, 0), 300) : 5
         settings.triggerHoldDuration = draft.triggerHoldDuration.isFinite
             ? min(max(draft.triggerHoldDuration, 0.1), 30) : 1
+        settings.screenContentProtection = draft.screenContentProtection
         settings.lockAction = draft.lockAction
         settings.stopLockScriptOnUnlock = draft.stopLockScriptOnUnlock
         settings.unlockAction = draft.unlockAction

@@ -22,6 +22,7 @@ final class StartupMonitor: NSObject {
     private var heldSince: TimeInterval?
     private var noticeAt: TimeInterval?
     private var resumeCheck: Task<Void, Never>?
+    private let screenCover = StartupScreenCover.shared
     private var lockScript: Process?
     private var unlockTracker = StartupUnlockTracker()
     private var samplingGap = 0.0
@@ -36,6 +37,7 @@ final class StartupMonitor: NSObject {
             unlockTracker.leave()
         } else if session.isLocked {
             unlockTracker.lock(in: session)
+            if settings.protectsScreen { screenCover.show() }
         }
         NSWorkspace.shared.notificationCenter.addObserver(
             self, selector: #selector(sessionResigned),
@@ -56,6 +58,7 @@ final class StartupMonitor: NSObject {
     }
 
     func stop() {
+        screenCover.hide()
         stopLockScript()
         resumeCheck?.cancel()
         resumeCheck = nil
@@ -90,6 +93,7 @@ final class StartupMonitor: NSObject {
         if !newSettings.managedLockScript || newSettings.lockAction != settings.lockAction {
             stopLockScript()
         }
+        if !newSettings.protectsScreen { screenCover.hide() }
         round.noticeSounds = newSettings.noticeSounds
         settings = newSettings
         settings.save()
@@ -136,6 +140,7 @@ final class StartupMonitor: NSObject {
         }
         resumeCheck?.cancel()
         resumeCheck = nil
+        if settings.protectsScreen && unlockTracker.state != .away { screenCover.show() }
         guard unlockTracker.lock(in: session) else { return }
         logger.notice("本账户锁屏")
         if listening || permissionCheck != nil { endRound("屏幕已锁定，本轮监听结束") }
@@ -155,6 +160,7 @@ final class StartupMonitor: NSObject {
     @objc private func sessionResigned() {
         guard unlockTracker.state != .away else { return }
         unlockTracker.leave()
+        screenCover.hide()
         stopLockScript()
         resumeCheck?.cancel()
         resumeCheck = nil
@@ -163,6 +169,7 @@ final class StartupMonitor: NSObject {
     }
 
     @objc private func sessionReturned() {
+        if unlockTracker.state == .away && settings.protectsScreen { screenCover.show() }
         unlockTracker.returnToConsole()
         scheduleResumeCheck("账户切回")
     }
@@ -193,6 +200,7 @@ final class StartupMonitor: NSObject {
                 let session = StartupSession()
                 if self.unlockTracker.unlock(in: session) {
                     self.resumeCheck = nil
+                    if !self.settings.waitsForCountdown { self.screenCover.hide() }
                     self.stopLockScript()
                     self.logger.notice("确认\(source, privacy: .public)：本账户在前台且已解锁")
                     self.settings.handleUnlock {
@@ -216,14 +224,17 @@ final class StartupMonitor: NSObject {
             refreshLogin()
             guard loginStatus == .enabled else { return }
         }
-        begin(trigger.rawValue, noticeDelay: trigger == .unlock ? 1 : 0)
+        let token = trigger == .unlock && settings.waitsForCountdown ? screenCover.prepareHandoff() : nil
+        begin(trigger.rawValue, noticeDelay: trigger == .unlock ? 1 : 0, coverToken: token)
     }
 
-    func begin(_ reason: String = "手动", noticeDelay: TimeInterval = 0) {
+    func begin(_ reason: String = "手动", noticeDelay: TimeInterval = 0, coverToken: String? = nil) {
         guard StartupSession().canListen else { return }
         endRound()
         if settings.duration == 0 {
-            run(settings.timeoutAction)
+            if run(settings.timeoutAction, coverToken: coverToken) == nil, let coverToken {
+                screenCover.launchFailed(coverToken)
+            }
             return
         }
         guard OpenlyPermissionService.inputMonitoringGranted else {
@@ -373,7 +384,7 @@ final class StartupMonitor: NSObject {
     }
 
     @discardableResult
-    private func run(_ action: ScriptAction, managed: Bool = false) -> Process? {
+    private func run(_ action: ScriptAction, managed: Bool = false, coverToken: String? = nil) -> Process? {
         guard action.enabled else { return nil }
         let path = (action.path as NSString).expandingTildeInPath
         guard !path.isEmpty, FileManager.default.fileExists(atPath: path) else {
@@ -384,12 +395,25 @@ final class StartupMonitor: NSObject {
         let process = Process()
         let isApp = action.isApplication
         process.executableURL = URL(fileURLWithPath: isApp ? "/usr/bin/open" : "/bin/bash")
-        process.arguments = isApp ? ["-a", path, "--args"] + args : [path] + args
+        if isApp {
+            let environment = coverToken.map { ["--env", "OPENLY_COVER_TOKEN=\($0)"] } ?? []
+            process.arguments = environment + ["-a", path, "--args"] + args
+        } else {
+            if let coverToken {
+                var environment = ProcessInfo.processInfo.environment
+                environment["OPENLY_COVER_TOKEN"] = coverToken
+                process.environment = environment
+            }
+            process.arguments = [path] + args
+        }
         process.terminationHandler = { [weak self] process in
             let status = process.terminationStatus
             if managed && process.terminationReason == .uncaughtSignal && status == SIGTERM { return }
             if status != 0 {
-                Task { @MainActor in self?.report("动作退出码：\(status)") }
+                Task { @MainActor in
+                    if let coverToken { self?.screenCover.launchFailed(coverToken) }
+                    self?.report("动作退出码：\(status)")
+                }
             }
         }
         do {

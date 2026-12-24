@@ -75,6 +75,7 @@ struct MonitorPreferences: Codable, Equatable {
     var linkLaunchEnabled = false
     var duration: Double = 5
     var triggerHoldDuration: Double = 1
+    var screenContentProtection = false
     var lockAction = ScriptAction()
     var stopLockScriptOnUnlock = false
     var unlockAction = ScriptAction()
@@ -105,7 +106,7 @@ struct MonitorPreferences: Codable, Equatable {
     private enum CodingKeys: String, CodingKey {
         case listeningEnabled
         case loginEnabled, directLaunchEnabled, unlockEnabled, fileLaunchEnabled, linkLaunchEnabled
-        case lockAction, stopLockScriptOnUnlock, unlockAction
+        case screenContentProtection, lockAction, stopLockScriptOnUnlock, unlockAction
         case duration, triggerHoldDuration, shiftAction, timeoutAction, listeningStartNotice, triggerNotice, timeoutNotice
         case noticeSounds, noticeTitle, startMessage, triggerMessage, timeoutMessage
         case noticeSize, noticeStyle, customWidth, customHeight
@@ -125,6 +126,7 @@ struct MonitorPreferences: Codable, Equatable {
         unlockEnabled = try values.decode(Bool.self, forKey: .unlockEnabled)
         fileLaunchEnabled = try values.decodeIfPresent(Bool.self, forKey: .fileLaunchEnabled) ?? false
         linkLaunchEnabled = try values.decodeIfPresent(Bool.self, forKey: .linkLaunchEnabled) ?? false
+        screenContentProtection = try values.decodeIfPresent(Bool.self, forKey: .screenContentProtection) ?? false
         lockAction = try values.decodeIfPresent(ScriptAction.self, forKey: .lockAction) ?? ScriptAction()
         stopLockScriptOnUnlock = try values.decodeIfPresent(Bool.self, forKey: .stopLockScriptOnUnlock) ?? false
         unlockAction = try values.decodeIfPresent(ScriptAction.self, forKey: .unlockAction) ?? ScriptAction()
@@ -155,7 +157,17 @@ struct MonitorPreferences: Codable, Equatable {
 
     private var hasEnabledTrigger: Bool {
         loginEnabled || directLaunchEnabled || unlockEnabled || fileLaunchEnabled || linkLaunchEnabled
-            || lockAction.enabled || unlockAction.enabled
+            || screenContentProtection || lockAction.enabled || unlockAction.enabled
+    }
+
+    var protectsScreen: Bool {
+        listeningEnabled && screenContentProtection
+    }
+
+    var waitsForCountdown: Bool {
+        guard protectsScreen, unlockEnabled, duration == 0, timeoutAction.enabled else { return false }
+        let mode = timeoutAction.arguments.split(whereSeparator: \.isWhitespace).first
+        return mode == "--slow" || mode == "--slow-test"
     }
 
     var managedLockScript: Bool {
