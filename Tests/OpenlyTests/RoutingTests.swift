@@ -92,6 +92,55 @@ import Foundation
         print("模拟音频启动 650 ms，主线程完成 \(samples) 次采样")
     }
 
+    func testStartupScreenActions() throws {
+        var settings = MonitorPreferences()
+        settings.duration = 0
+        settings.listeningEnabled = true
+        settings.unlockEnabled = true
+        settings.timeoutAction = ScriptAction(enabled: true, path: "/tmp/timeout.sh")
+        let data = try JSONEncoder().encode(settings)
+        var legacy = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+        for key in ["lockAction", "unlockAction", "stopLockScriptOnUnlock"] {
+            legacy.removeValue(forKey: key)
+        }
+        let old = try JSONSerialization.data(withJSONObject: legacy)
+        XCTAssertEqual(try JSONDecoder().decode(MonitorPreferences.self, from: old), settings)
+
+        settings.unlockEnabled = false
+        settings.lockAction = ScriptAction(enabled: true, path: "/tmp/lock.sh", arguments: "--solid")
+        settings.stopLockScriptOnUnlock = true
+        XCTAssertTrue(settings.automaticListening)
+        XCTAssertTrue(settings.managedLockScript)
+        settings.lockAction.path = "/tmp/Example.app"
+        XCTAssertFalse(settings.managedLockScript)
+        settings.lockAction.enabled = false
+        settings.unlockAction = ScriptAction(enabled: true, path: "/tmp/unlock.sh", arguments: "stop")
+        XCTAssertTrue(settings.automaticListening)
+        let saved = try JSONEncoder().encode(settings)
+        XCTAssertEqual(try JSONDecoder().decode(MonitorPreferences.self, from: saved), settings)
+
+        func sequence(_ preferences: MonitorPreferences) -> [String] {
+            var events: [String] = []
+            preferences.handleUnlock {
+                events.append($0.path)
+            } beginListening: {
+                events.append(preferences.duration == 0 ? preferences.timeoutAction.path : "listen")
+            }
+            return events
+        }
+        XCTAssertEqual(sequence(settings), ["/tmp/unlock.sh"])
+        settings.unlockEnabled = true
+        XCTAssertEqual(sequence(settings), ["/tmp/unlock.sh", "/tmp/timeout.sh"])
+        settings.duration = 5
+        XCTAssertEqual(sequence(settings), ["/tmp/unlock.sh", "listen"])
+        settings.unlockAction.enabled = false
+        XCTAssertEqual(sequence(settings), ["listen"])
+        settings.unlockAction.enabled = true
+        settings.listeningEnabled = false
+        XCTAssertFalse(settings.automaticListening)
+        XCTAssertEqual(sequence(settings), [])
+    }
+
     func testStartupUnlock() {
         func session(_ uid: uid_t, foreground: Bool = true, locked: Bool = false) -> StartupSession {
             StartupSession([
@@ -105,9 +154,10 @@ import Foundation
         let other = session(getuid() &+ 1)
         let locked = session(getuid(), locked: true)
         var tracker = StartupUnlockTracker()
-        tracker.lock(in: other)
+        XCTAssertFalse(tracker.lock(in: other))
         XCTAssertFalse(tracker.unlock(in: current))
-        tracker.lock(in: locked)
+        XCTAssertTrue(tracker.lock(in: locked))
+        XCTAssertFalse(tracker.lock(in: locked))
         XCTAssertFalse(tracker.unlock(in: other))
         XCTAssertFalse(tracker.unlock(in: session(getuid(), foreground: false)))
         XCTAssertFalse(tracker.unlock(in: StartupSession(nil)))
@@ -659,6 +709,7 @@ func XCTAssertThrowsError<T>(_ expression: @autoclosure () throws -> T) { do { _
         try tests.testConfigurationScopes()
         try tests.testStartupSounds()
         try await tests.testSlowAudioDoesNotBlockShiftSampling()
+        try tests.testStartupScreenActions()
         tests.testStartupUnlock()
         tests.testStartupAccountReturn()
         tests.testOpeningPermissionAssessment()
@@ -695,6 +746,6 @@ func XCTAssertThrowsError<T>(_ expression: @autoclosure () throws -> T) { do { _
         tests.testBrowserCardsEnumerateProfilesWindowsAndGroups()
         tests.testBrowserWindowSourcesPreferExtensionThenAutomationThenAX()
         tests.testExtensionWindowIdentityMatchesOnlyWithinBrowserProcess()
-        print("PASS: 38 configuration, startup, routing, permission, trial, recovery, import, isolation, queue and clipboard checks")
+        print("PASS: 40 configuration, startup, routing, permission, trial, recovery, import, isolation, queue and clipboard checks")
     }
 }

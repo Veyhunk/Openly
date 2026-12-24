@@ -21,8 +21,11 @@ struct StartupUnlockTracker {
 
     private(set) var state: State = .active
 
-    mutating func lock(in session: StartupSession) {
-        if session.isForeground && state != .away { state = .locked }
+    @discardableResult
+    mutating func lock(in session: StartupSession) -> Bool {
+        guard session.isForeground, state != .away, state != .locked else { return false }
+        state = .locked
+        return true
     }
 
     mutating func leave() {

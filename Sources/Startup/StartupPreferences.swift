@@ -45,6 +45,10 @@ struct ScriptAction: Codable, Equatable {
     var path = ""
     var arguments = ""
 
+    var isApplication: Bool {
+        (path as NSString).pathExtension.lowercased() == "app"
+    }
+
     var pathError: String? {
         guard enabled else { return nil }
         let expanded = (path as NSString).expandingTildeInPath
@@ -71,6 +75,9 @@ struct MonitorPreferences: Codable, Equatable {
     var linkLaunchEnabled = false
     var duration: Double = 5
     var triggerHoldDuration: Double = 1
+    var lockAction = ScriptAction()
+    var stopLockScriptOnUnlock = false
+    var unlockAction = ScriptAction()
     var shiftAction = ScriptAction()
     var timeoutAction = ScriptAction()
     var listeningStartNotice = true
@@ -98,6 +105,7 @@ struct MonitorPreferences: Codable, Equatable {
     private enum CodingKeys: String, CodingKey {
         case listeningEnabled
         case loginEnabled, directLaunchEnabled, unlockEnabled, fileLaunchEnabled, linkLaunchEnabled
+        case lockAction, stopLockScriptOnUnlock, unlockAction
         case duration, triggerHoldDuration, shiftAction, timeoutAction, listeningStartNotice, triggerNotice, timeoutNotice
         case noticeSounds, noticeTitle, startMessage, triggerMessage, timeoutMessage
         case noticeSize, noticeStyle, customWidth, customHeight
@@ -117,6 +125,9 @@ struct MonitorPreferences: Codable, Equatable {
         unlockEnabled = try values.decode(Bool.self, forKey: .unlockEnabled)
         fileLaunchEnabled = try values.decodeIfPresent(Bool.self, forKey: .fileLaunchEnabled) ?? false
         linkLaunchEnabled = try values.decodeIfPresent(Bool.self, forKey: .linkLaunchEnabled) ?? false
+        lockAction = try values.decodeIfPresent(ScriptAction.self, forKey: .lockAction) ?? ScriptAction()
+        stopLockScriptOnUnlock = try values.decodeIfPresent(Bool.self, forKey: .stopLockScriptOnUnlock) ?? false
+        unlockAction = try values.decodeIfPresent(ScriptAction.self, forKey: .unlockAction) ?? ScriptAction()
         listeningEnabled = try values.decodeIfPresent(Bool.self, forKey: .listeningEnabled) ?? hasEnabledTrigger
         duration = try values.decode(Double.self, forKey: .duration)
         triggerHoldDuration = try values.decodeIfPresent(Double.self, forKey: .triggerHoldDuration) ?? 1
@@ -144,6 +155,17 @@ struct MonitorPreferences: Codable, Equatable {
 
     private var hasEnabledTrigger: Bool {
         loginEnabled || directLaunchEnabled || unlockEnabled || fileLaunchEnabled || linkLaunchEnabled
+            || lockAction.enabled || unlockAction.enabled
+    }
+
+    var managedLockScript: Bool {
+        listeningEnabled && lockAction.enabled && stopLockScriptOnUnlock && !lockAction.isApplication
+    }
+
+    func handleUnlock(run: (ScriptAction) -> Void, beginListening: () -> Void) {
+        guard listeningEnabled else { return }
+        if unlockAction.enabled { run(unlockAction) }
+        if unlockEnabled { beginListening() }
     }
 
     func listens(for trigger: StartupListeningTrigger) -> Bool {

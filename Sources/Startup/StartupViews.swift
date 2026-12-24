@@ -56,6 +56,22 @@ struct StartupSettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
+            Section {
+                StartupActionFields(title: "锁屏时运行", action: draft.lockAction)
+                if draft.wrappedValue.lockAction.enabled && !draft.wrappedValue.lockAction.isApplication {
+                    Toggle("解锁后停止本次锁屏脚本", isOn: draft.stopLockScriptOnUnlock)
+                    Text("仅停止 Openly 启动的脚本进程。脚本可用 exec 启动需要随解锁结束的程序。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                StartupActionFields(title: "解锁后运行", action: draft.unlockAction)
+            } header: {
+                Text("锁屏与解锁动作")
+            } footer: {
+                Text("受「启动保护」总开关控制，可独立于「解锁屏幕后监听」使用。确认解锁后先请求停止锁屏脚本，再启动解锁动作。开启解锁监听时，随后开始监听，时长为 0 秒则立即执行超时动作，无需等待解锁动作完成。")
+                    .foregroundStyle(.secondary)
+            }
+
             Section("事件动作") {
                 StartupActionFields(title: "按住 Shift 后执行", action: draft.shiftAction)
                 StartupActionFields(title: "超时后执行", action: draft.timeoutAction)
@@ -96,6 +112,9 @@ struct StartupSettingsView: View {
         settings.duration = draft.duration.isFinite ? min(max(draft.duration, 0), 300) : 5
         settings.triggerHoldDuration = draft.triggerHoldDuration.isFinite
             ? min(max(draft.triggerHoldDuration, 0.1), 30) : 1
+        settings.lockAction = draft.lockAction
+        settings.stopLockScriptOnUnlock = draft.stopLockScriptOnUnlock
+        settings.unlockAction = draft.unlockAction
         settings.shiftAction = draft.shiftAction
         settings.timeoutAction = draft.timeoutAction
         return settings
@@ -103,6 +122,7 @@ struct StartupSettingsView: View {
 
     private func apply() -> Bool {
         guard hasValidNumbers, let pendingDraft = drafts.startup,
+              pendingDraft.lockAction.pathError == nil, pendingDraft.unlockAction.pathError == nil,
               pendingDraft.shiftAction.pathError == nil, pendingDraft.timeoutAction.pathError == nil else { return false }
         monitor.update(Self.settingsToApply(pendingDraft, over: monitor.settings))
         drafts.startup = nil

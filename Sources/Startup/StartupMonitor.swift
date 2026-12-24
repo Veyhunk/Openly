@@ -22,6 +22,7 @@ final class StartupMonitor: NSObject {
     private var heldSince: TimeInterval?
     private var noticeAt: TimeInterval?
     private var resumeCheck: Task<Void, Never>?
+    private var lockScript: Process?
     private var unlockTracker = StartupUnlockTracker()
     private var samplingGap = 0.0
     private var outcomeUncertain = false
@@ -55,6 +56,7 @@ final class StartupMonitor: NSObject {
     }
 
     func stop() {
+        stopLockScript()
         resumeCheck?.cancel()
         resumeCheck = nil
         unlockTracker = StartupUnlockTracker()
@@ -84,6 +86,9 @@ final class StartupMonitor: NSObject {
         if listening && endActiveRound { endRound("设置已更新，本轮监听结束") }
         if settings.noticeSounds.enabled && !newSettings.noticeSounds.enabled {
             StartupSoundService.shared.play(nil)
+        }
+        if !newSettings.managedLockScript || newSettings.lockAction != settings.lockAction {
+            stopLockScript()
         }
         round.noticeSounds = newSettings.noticeSounds
         settings = newSettings
@@ -131,14 +136,26 @@ final class StartupMonitor: NSObject {
         }
         resumeCheck?.cancel()
         resumeCheck = nil
-        unlockTracker.lock(in: session)
+        guard unlockTracker.lock(in: session) else { return }
         logger.notice("本账户锁屏")
         if listening || permissionCheck != nil { endRound("屏幕已锁定，本轮监听结束") }
+        guard settings.listeningEnabled, settings.lockAction.enabled else { return }
+        stopLockScript()
+        let managed = settings.managedLockScript
+        let process = run(settings.lockAction, managed: managed)
+        if managed { lockScript = process }
+    }
+
+    private func stopLockScript() {
+        guard let process = lockScript else { return }
+        lockScript = nil
+        if process.isRunning { process.terminate() }
     }
 
     @objc private func sessionResigned() {
         guard unlockTracker.state != .away else { return }
         unlockTracker.leave()
+        stopLockScript()
         resumeCheck?.cancel()
         resumeCheck = nil
         logger.notice("本账户切出，取消待确认的解锁")
@@ -176,12 +193,13 @@ final class StartupMonitor: NSObject {
                 let session = StartupSession()
                 if self.unlockTracker.unlock(in: session) {
                     self.resumeCheck = nil
-                    guard self.settings.listens(for: .unlock) else {
-                        self.logger.notice("忽略\(source, privacy: .public)：未开启解锁监听")
-                        return
-                    }
+                    self.stopLockScript()
                     self.logger.notice("确认\(source, privacy: .public)：本账户在前台且已解锁")
-                    self.begin(ifEnabledFor: .unlock)
+                    self.settings.handleUnlock {
+                        self.run($0)
+                    } beginListening: {
+                        self.begin(ifEnabledFor: .unlock)
+                    }
                     return
                 }
                 if attempt == 4 {
@@ -354,20 +372,22 @@ final class StartupMonitor: NSObject {
             midpointFlash: preferences.midpointFlashEnabled, duration: duration)
     }
 
-    private func run(_ action: ScriptAction) {
-        guard action.enabled else { return }
+    @discardableResult
+    private func run(_ action: ScriptAction, managed: Bool = false) -> Process? {
+        guard action.enabled else { return nil }
         let path = (action.path as NSString).expandingTildeInPath
         guard !path.isEmpty, FileManager.default.fileExists(atPath: path) else {
             report("动作路径不存在")
-            return
+            return nil
         }
         let args = action.arguments.split(whereSeparator: \.isWhitespace).map(String.init)
         let process = Process()
-        let isApp = URL(fileURLWithPath: path).pathExtension.lowercased() == "app"
+        let isApp = action.isApplication
         process.executableURL = URL(fileURLWithPath: isApp ? "/usr/bin/open" : "/bin/bash")
         process.arguments = isApp ? ["-a", path, "--args"] + args : [path] + args
         process.terminationHandler = { [weak self] process in
             let status = process.terminationStatus
+            if managed && process.terminationReason == .uncaughtSignal && status == SIGTERM { return }
             if status != 0 {
                 Task { @MainActor in self?.report("动作退出码：\(status)") }
             }
@@ -375,8 +395,10 @@ final class StartupMonitor: NSObject {
         do {
             try process.run()
             report("已启动配置的动作")
+            return process
         } catch {
             report("动作启动失败：\(error.localizedDescription)")
+            return nil
         }
     }
 
