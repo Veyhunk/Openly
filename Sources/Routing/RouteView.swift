@@ -42,7 +42,7 @@ struct RouteView: View {
     @NativeState private var showSearch = false
     @NativeState private var showTools = false
     @NativeState private var profileID: String?
-    @NativeState private var pendingKeyboardApp: AppInfo?
+    @NativeState private var pendingActivation: (app: AppInfo, source: AppActivation)?
     @NativeState private var width: CGFloat = 560
     @NativeState private var moving: MovingItem?
     @NativeState private var itemDetail: ItemDetail?
@@ -96,18 +96,22 @@ struct RouteView: View {
         .onChange(of: model.activeGroupID) {
             showTools = model.activeGroup.flatMap(model.destination(for:))?.toolID != nil
             profileID = nil
-            pendingKeyboardApp = nil
+            pendingActivation = nil
+        }
+        .onChange(of: model.items.map(\.id)) { pendingActivation = nil }
+        .onChange(of: model.inspectedAppID) {
+            if pendingActivation?.app.id != model.inspectedAppID { pendingActivation = nil }
         }
         .onChange(of: model.searchRequest) { startSearch() }
-        .onChange(of: model.layout) { profileID = nil; pendingKeyboardApp = nil }
-        .onChange(of: model.advancedMode) { pendingKeyboardApp = nil }
-        .onChange(of: pendingKeyboardApp.flatMap { model.details[$0.id]?.loading }) {
-            finishKeyboardAppSelection()
+        .onChange(of: model.layout) { profileID = nil; pendingActivation = nil }
+        .onChange(of: model.advancedMode) { pendingActivation = nil }
+        .onChange(of: pendingActivation.flatMap { model.details[$0.app.id]?.loading }) {
+            finishAppSelection()
         }
         .onChange(of: focus) {
             if case let .item(item) = focus, model.selectedItem != item { model.select(item) }
-            if let pendingKeyboardApp, let focus, focus != .app(pendingKeyboardApp.id) {
-                self.pendingKeyboardApp = nil
+            if let pendingActivation, let focus, focus != .app(pendingActivation.app.id) {
+                self.pendingActivation = nil
             }
         }
         .onChange(of: model.loadingApps) {
@@ -647,8 +651,8 @@ struct RouteView: View {
             return {
                 guard !model.busy else { return }
                 choose()
-                pendingKeyboardApp = app
-                finishKeyboardAppSelection()
+                pendingActivation = (app, .keyboard)
+                finishAppSelection()
             }
         }
         return {
@@ -657,14 +661,23 @@ struct RouteView: View {
         }
     }
 
-    private func finishKeyboardAppSelection() {
-        guard let app = pendingKeyboardApp, model.advancedMode, model.isSingle,
-              model.visibleApp?.id == app.id, !model.busy, model.details[app.id]?.loading == false else { return }
-        pendingKeyboardApp = nil
+    private func finishAppSelection() {
+        guard let (app, source) = pendingActivation else { return }
+        guard model.advancedMode, model.isSingle, model.visibleApp?.id == app.id, !model.busy else {
+            pendingActivation = nil
+            return
+        }
+        guard model.details[app.id]?.loading == false else { return }
+        pendingActivation = nil
         let choices = model.options(for: app)
-        guard let first = choices.first else { return }
-        if choices.count == 1 { model.choose(first, app: app) }
-        else { focusOption(first, app: app) }
+        switch source.action(for: choices) {
+        case .open(let option):
+            model.choose(option, app: app)
+        case .focus(let option):
+            focusOption(option, app: app)
+        case .none:
+            break
+        }
     }
 
     private func focusOption(_ option: RouteOption, app: AppInfo) {
@@ -699,6 +712,16 @@ struct RouteView: View {
                         .allowsHitTesting(false)
                 }
             }
+            .contentShape(Rectangle())
+            .simultaneousGesture(
+                TapGesture(count: 2).onEnded {
+                    guard model.advancedMode, model.isSingle, !model.busy,
+                          model.visibleApp?.id == app.id else { return }
+                    pendingActivation = (app, .doubleClick)
+                    finishAppSelection()
+                },
+                including: model.advancedMode && model.isSingle ? .all : .subviews
+            )
     }
 
     private func specialCard(_ title: String, id: String, symbol: String, action: @escaping () -> Void) -> some View {

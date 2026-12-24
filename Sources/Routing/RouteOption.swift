@@ -16,6 +16,22 @@ struct RouteOption: Identifiable, Sendable, Equatable {
     static let standard = Self(id: "default", section: "打开方式", title: "默认", mode: "workspace")
 }
 
+enum AppActivation {
+    case keyboard, doubleClick
+
+    enum Action: Equatable {
+        case open(RouteOption)
+        case focus(RouteOption)
+        case none
+    }
+
+    func action(for options: [RouteOption]) -> Action {
+        guard let first = options.first else { return .none }
+        if options.count == 1 { return .open(first) }
+        return self == .keyboard ? .focus(first) : .none
+    }
+}
+
 struct RouteOpenAssessment: Equatable {
     var messages: [String] = []
     var summaryParts: [String] = []

@@ -491,6 +491,15 @@ import Foundation
         XCTAssertEqual(model.activeGroup?.destination?.appID, "supported")
     }
 
+    func testAppActivation() {
+        let multiple: [RouteOption] = [.standard, .init(id: "new", section: "打开方式", title: "新窗口", mode: "new")]
+        XCTAssertEqual(AppActivation.doubleClick.action(for: []), .none)
+        XCTAssertEqual(AppActivation.doubleClick.action(for: [.standard]), .open(.standard))
+        XCTAssertEqual(AppActivation.doubleClick.action(for: multiple), .none)
+        XCTAssertEqual(AppActivation.keyboard.action(for: [.standard]), .open(.standard))
+        XCTAssertEqual(AppActivation.keyboard.action(for: multiple), .focus(.standard))
+    }
+
     func testBrowserCardsEnumerateProfilesWindowsAndGroups() {
         let model = RouterModel()
         let options = model.browserOptions(
@@ -682,6 +691,7 @@ func XCTAssertThrowsError<T>(_ expression: @autoclosure () throws -> T) { do { _
         tests.testDisablingMergeKeepsIdenticalRequestsIndependent()
         try tests.testCorruptStateIsPreserved()
         try tests.testAppGridDefaultsToSupportedApps()
+        tests.testAppActivation()
         tests.testBrowserCardsEnumerateProfilesWindowsAndGroups()
         tests.testBrowserWindowSourcesPreferExtensionThenAutomationThenAX()
         tests.testExtensionWindowIdentityMatchesOnlyWithinBrowserProcess()
