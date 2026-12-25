@@ -4,7 +4,7 @@ import Foundation
 
 enum StartupNoticeEvent: String, CaseIterable, Identifiable {
     case start = "监听开始"
-    case shift = "检测到 Shift"
+    case shift = "检测到触发键"
     case timeout = "监听超时"
 
     var id: Self { self }

@@ -5,6 +5,28 @@ struct StartupSettingsView: View {
     let monitor: StartupMonitor
     @Bindable var drafts: SettingsDrafts
     let openLoginSettings: () -> Void
+    private enum KeySheet: String, Identifiable {
+        case record, test
+        var id: Self { self }
+    }
+
+    @NativeState private var keySheet: KeySheet?
+    @NativeState private var verified: StartupKeyTest?
+
+    private var needsKeyTest: Bool {
+        let pending = StartupKeyTest(draft.wrappedValue)
+        return pending.key != .shift && pending != StartupKeyTest(monitor.settings) && pending != verified
+    }
+
+    private var invalidHold: Bool {
+        let pending = draft.wrappedValue
+        return !pending.holdFitsListeningWindow && (
+            pending.triggerKey != monitor.settings.triggerKey ||
+            pending.duration != monitor.settings.duration ||
+            pending.triggerHoldDuration != monitor.settings.triggerHoldDuration
+        )
+    }
+
     private var hasValidNumbers: Bool {
         drafts.startupDuration.map { SecondsStepperRow.isValid($0, in: 0...300) } != false
             && drafts.shiftHoldDuration.map { SecondsStepperRow.isValid($0, in: 0.1...30) } != false
@@ -53,12 +75,39 @@ struct StartupSettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
+            Section("触发按键") {
+                LabeledContent("当前键位") {
+                    Text(draft.wrappedValue.triggerKey.name).fontWeight(.semibold)
+                    Button("自定义…") { keySheet = .record }
+                    Button("测试按键…") { keySheet = .test }
+                    Button("恢复 Shift") {
+                        draft.wrappedValue.triggerKey = .shift
+                        verified = nil
+                    }
+                }
+                if draft.wrappedValue.timeoutAction.usesCountdown {
+                    let key = draft.wrappedValue.triggerKey
+                    Text(key == .shift ? "关机倒计时中，持续按住 Shift 5 秒可取消。"
+                         : "关机倒计时中，持续按住 \(key.name) 或备用键 Shift 5 秒可取消。")
+                        .foregroundStyle(.secondary)
+                }
+                if needsKeyTest {
+                    Text("请先完成按键测试，再应用更改。").foregroundStyle(.orange)
+                } else if verified == StartupKeyTest(draft.wrappedValue) {
+                    Label("按键测试通过", systemImage: "checkmark.circle")
+                }
+            }
+
             Section("监听参数") {
                 SecondsStepperRow(title: "监听时长", value: draft.duration, range: 0...300, draftInput: $drafts.startupDuration)
-                Text("设为 0 秒时，立即执行「超时后执行」动作，跳过 Shift 监听、浮层和提示音。")
+                Text("设为 0 秒时，立即执行「超时后执行」动作，跳过 Openly 按键监听、浮层和提示音。")
                     .foregroundStyle(.secondary)
-                SecondsStepperRow(title: "Shift 持续时长", value: draft.triggerHoldDuration, range: 0.1...30,
+                SecondsStepperRow(title: "Openly 按键持续时长", value: draft.triggerHoldDuration, range: 0.1...30,
                                   step: 0.1, draftInput: $drafts.shiftHoldDuration)
+                if invalidHold {
+                    Label("监听时长需大于按键持续时长，才能在超时前完成长按。", systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.orange)
+                }
                 Text(monitor.status)
                     .foregroundStyle(.secondary)
             }
@@ -80,7 +129,7 @@ struct StartupSettingsView: View {
             }
 
             Section("事件动作") {
-                StartupActionFields(title: "按住 Shift 后执行", action: draft.shiftAction)
+                StartupActionFields(title: "按住 \(draft.wrappedValue.triggerKey.name) 后执行", action: draft.shiftAction)
                 StartupActionFields(title: "超时后执行", action: draft.timeoutAction)
             }
             Section {
@@ -90,6 +139,12 @@ struct StartupSettingsView: View {
 
         }
         .formStyle(.grouped)
+        .sheet(item: $keySheet) { sheet in
+            StartupKeyCheckView(settings: draft.wrappedValue, record: sheet == .record) { result in
+                draft.wrappedValue.triggerKey = result.key
+                verified = result
+            }
+        }
         .onAppear { monitor.refreshLogin() }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) {
@@ -102,6 +157,7 @@ struct StartupSettingsView: View {
                     }
                     Spacer()
                     ApplyControl(hasChanges: hasChanges, apply: apply)
+                        .disabled(needsKeyTest || invalidHold)
                 }
                 .padding(12)
             }
@@ -117,6 +173,7 @@ struct StartupSettingsView: View {
         settings.fileLaunchEnabled = draft.fileLaunchEnabled
         settings.linkLaunchEnabled = draft.linkLaunchEnabled
         settings.duration = draft.duration.isFinite ? min(max(draft.duration, 0), 300) : 5
+        settings.triggerKey = draft.triggerKey
         settings.triggerHoldDuration = draft.triggerHoldDuration.isFinite
             ? min(max(draft.triggerHoldDuration, 0.1), 30) : 1
         settings.screenContentProtection = draft.screenContentProtection
@@ -129,7 +186,7 @@ struct StartupSettingsView: View {
     }
 
     private func apply() -> Bool {
-        guard hasValidNumbers, let pendingDraft = drafts.startup,
+        guard !needsKeyTest, !invalidHold, hasValidNumbers, let pendingDraft = drafts.startup,
               pendingDraft.lockAction.pathError == nil, pendingDraft.unlockAction.pathError == nil,
               pendingDraft.shiftAction.pathError == nil, pendingDraft.timeoutAction.pathError == nil else { return false }
         monitor.update(Self.settingsToApply(pendingDraft, over: monitor.settings))
@@ -263,7 +320,7 @@ struct StartupToolsView: View {
     var body: some View {
         Form {
             Section("手动监听") {
-                Button(monitor.settings.duration == 0 ? "立即执行超时动作" : "开始监听 Shift") { monitor.begin() }
+                Button(monitor.settings.duration == 0 ? "立即执行超时动作" : "开始监听 \(monitor.settings.triggerKey.name)") { monitor.begin() }
                     .disabled(monitor.listening)
                 Text(monitor.status)
                     .foregroundStyle(.secondary)

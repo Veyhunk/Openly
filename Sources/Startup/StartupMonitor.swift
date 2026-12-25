@@ -232,7 +232,7 @@ final class StartupMonitor: NSObject {
         guard StartupSession().canListen else { return }
         endRound()
         if settings.duration == 0 {
-            if run(settings.timeoutAction, coverToken: coverToken) == nil, let coverToken {
+            if run(settings.timeoutAction, coverToken: coverToken, key: settings.triggerKey) == nil, let coverToken {
                 screenCover.launchFailed(coverToken)
             }
             return
@@ -247,7 +247,7 @@ final class StartupMonitor: NSObject {
                 case true?:
                     self.report(OpenlyPermissionService.inputMonitoringRestartMessage)
                 case false?:
-                    self.report("无法监听 Shift，请在系统设置中允许 Openly 输入监控")
+                    self.report("无法监听按键，请在系统设置中允许 Openly 输入监控")
                 case nil:
                     self.report("无法确认输入监控授权，请检查系统设置后重新打开 Openly")
                 }
@@ -269,7 +269,7 @@ final class StartupMonitor: NSObject {
         heldSince = nil
         samplingGap = now
         outcomeUncertain = false
-        report("正在监听 Shift（\(reason)）")
+        report("正在监听 \(round.triggerKey.name)（\(reason)）")
         let timer = Timer(timeInterval: 0.05, target: self, selector: #selector(poll), userInfo: nil, repeats: true)
         self.timer = timer
         RunLoop.main.add(timer, forMode: .common)
@@ -288,7 +288,9 @@ final class StartupMonitor: NSObject {
                     monitor.heldSince = nil
                     if let tap = monitor.tap { CGEvent.tapEnable(tap: tap, enable: true) }
                 case .flagsChanged:
-                    monitor.sample(pressed: event.flags.contains(.maskShift))
+                    if let flag = monitor.round.triggerKey.flag {
+                        monitor.sample(pressed: event.flags.contains(flag))
+                    }
                 default:
                     break
                 }
@@ -312,7 +314,7 @@ final class StartupMonitor: NSObject {
             endRound("输入监听中断，本轮监听结束")
             return
         }
-        sample(pressed: CGEventSource.flagsState(.combinedSessionState).contains(.maskShift))
+        sample(pressed: round.triggerKey.isDown)
         let now = ProcessInfo.processInfo.systemUptime
         if let noticeAt, now >= noticeAt, now < deadline, listening {
             self.noticeAt = nil
@@ -349,11 +351,11 @@ final class StartupMonitor: NSObject {
             endRound("当前会话不可用，本轮监听结束")
             return
         }
-        endRound(matched ? "已检测到 Shift" : "等待结束：未检测到 Shift")
+        endRound(matched ? "已检测到 \(round.triggerKey.name)" : "等待结束：未检测到 \(round.triggerKey.name)")
         if matched ? round.triggerNotice : round.timeoutNotice {
             preview(round, event: matched ? .shift : .timeout)
         }
-        run(matched ? round.shiftAction : round.timeoutAction)
+        run(matched ? round.shiftAction : round.timeoutAction, key: matched ? nil : round.triggerKey)
     }
 
     private func endRound(_ message: String? = nil) {
@@ -384,7 +386,8 @@ final class StartupMonitor: NSObject {
     }
 
     @discardableResult
-    private func run(_ action: ScriptAction, managed: Bool = false, coverToken: String? = nil) -> Process? {
+    private func run(_ action: ScriptAction, managed: Bool = false, coverToken: String? = nil,
+                     key: StartupKey? = nil) -> Process? {
         guard action.enabled else { return nil }
         let path = (action.path as NSString).expandingTildeInPath
         guard !path.isEmpty, FileManager.default.fileExists(atPath: path) else {
@@ -395,14 +398,17 @@ final class StartupMonitor: NSObject {
         let process = Process()
         let isApp = action.isApplication
         process.executableURL = URL(fileURLWithPath: isApp ? "/usr/bin/open" : "/bin/bash")
+        var variables: [String: String] = [:]
+        variables["OPENLY_COVER_TOKEN"] = coverToken
+        if let key, key != .shift, action.usesCountdown {
+            variables["OPENLY_CANCEL_KEY"] = key.environmentValue
+        }
         if isApp {
-            let environment = coverToken.map { ["--env", "OPENLY_COVER_TOKEN=\($0)"] } ?? []
+            let environment = variables.flatMap { ["--env", "\($0.key)=\($0.value)"] }
             process.arguments = environment + ["-a", path, "--args"] + args
         } else {
-            if let coverToken {
-                var environment = ProcessInfo.processInfo.environment
-                environment["OPENLY_COVER_TOKEN"] = coverToken
-                process.environment = environment
+            if !variables.isEmpty {
+                process.environment = ProcessInfo.processInfo.environment.merging(variables) { _, new in new }
             }
             process.arguments = [path] + args
         }

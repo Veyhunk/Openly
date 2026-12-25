@@ -49,6 +49,11 @@ struct ScriptAction: Codable, Equatable {
         (path as NSString).pathExtension.lowercased() == "app"
     }
 
+    var usesCountdown: Bool {
+        let mode = arguments.split(whereSeparator: \.isWhitespace).first
+        return enabled && (mode == "--slow" || mode == "--slow-test")
+    }
+
     var pathError: String? {
         guard enabled else { return nil }
         let expanded = (path as NSString).expandingTildeInPath
@@ -74,6 +79,7 @@ struct MonitorPreferences: Codable, Equatable {
     var fileLaunchEnabled = false
     var linkLaunchEnabled = false
     var duration: Double = 5
+    var triggerKey = StartupKey.shift
     var triggerHoldDuration: Double = 1
     var screenContentProtection = false
     var lockAction = ScriptAction()
@@ -107,7 +113,7 @@ struct MonitorPreferences: Codable, Equatable {
         case listeningEnabled
         case loginEnabled, directLaunchEnabled, unlockEnabled, fileLaunchEnabled, linkLaunchEnabled
         case screenContentProtection, lockAction, stopLockScriptOnUnlock, unlockAction
-        case duration, triggerHoldDuration, shiftAction, timeoutAction, listeningStartNotice, triggerNotice, timeoutNotice
+        case duration, triggerKey, triggerHoldDuration, shiftAction, timeoutAction, listeningStartNotice, triggerNotice, timeoutNotice
         case noticeSounds, noticeTitle, startMessage, triggerMessage, timeoutMessage
         case noticeSize, noticeStyle, customWidth, customHeight
         case slideInEnabled, midpointFlashEnabled
@@ -132,6 +138,7 @@ struct MonitorPreferences: Codable, Equatable {
         unlockAction = try values.decodeIfPresent(ScriptAction.self, forKey: .unlockAction) ?? ScriptAction()
         listeningEnabled = try values.decodeIfPresent(Bool.self, forKey: .listeningEnabled) ?? hasEnabledTrigger
         duration = try values.decode(Double.self, forKey: .duration)
+        triggerKey = try values.decodeIfPresent(StartupKey.self, forKey: .triggerKey) ?? .shift
         triggerHoldDuration = try values.decodeIfPresent(Double.self, forKey: .triggerHoldDuration) ?? 1
         shiftAction = try values.decode(ScriptAction.self, forKey: .shiftAction)
         timeoutAction = try values.decode(ScriptAction.self, forKey: .timeoutAction)
@@ -164,10 +171,12 @@ struct MonitorPreferences: Codable, Equatable {
         listeningEnabled && screenContentProtection
     }
 
+    var holdFitsListeningWindow: Bool {
+        duration == 0 || duration > triggerHoldDuration
+    }
+
     var waitsForCountdown: Bool {
-        guard protectsScreen, unlockEnabled, duration == 0, timeoutAction.enabled else { return false }
-        let mode = timeoutAction.arguments.split(whereSeparator: \.isWhitespace).first
-        return mode == "--slow" || mode == "--slow-test"
+        protectsScreen && unlockEnabled && duration == 0 && timeoutAction.usesCountdown
     }
 
     var managedLockScript: Bool {

@@ -92,6 +92,41 @@ import Foundation
         print("模拟音频启动 650 ms，主线程完成 \(samples) 次采样")
     }
 
+    func testStartupKey() throws {
+        XCTAssertNil(StartupKey(code: 57))
+        XCTAssertNil(StartupKey(code: 63))
+        XCTAssertNil(StartupKey(code: 65535))
+        XCTAssertEqual(StartupKey(code: 60), .shift)
+        XCTAssertEqual(StartupKey(code: 61)?.environmentValue, "flag-524288")
+        XCTAssertEqual(StartupKey(code: 62)?.environmentValue, "flag-262144")
+        XCTAssertEqual(StartupKey(code: 54)?.environmentValue, "flag-1048576")
+        XCTAssertEqual(StartupKey(code: 0)?.environmentValue, "key-0")
+        XCTAssertEqual(StartupKey(code: 49)?.name, "空格")
+        var settings = MonitorPreferences()
+        XCTAssertEqual(settings.triggerKey, .shift)
+        settings.triggerKey = StartupKey(code: 12)!
+        settings.timeoutAction = ScriptAction(enabled: true, path: "/tmp/test.app", arguments: " --slow")
+        settings.duration = 0
+        settings.triggerHoldDuration = 7
+        XCTAssertTrue(settings.holdFitsListeningWindow)
+        let countdown = StartupKeyTest(settings)
+        XCTAssertEqual(countdown.duration, 5)
+        XCTAssertFalse(countdown.listening)
+        settings.duration = 6
+        XCTAssertFalse(settings.holdFitsListeningWindow)
+        settings.duration = 7
+        XCTAssertFalse(settings.holdFitsListeningWindow)
+        settings.duration = 10
+        XCTAssertTrue(settings.holdFitsListeningWindow)
+        XCTAssertEqual(StartupKeyTest(settings).duration, 7)
+        settings.triggerHoldDuration = 1
+        XCTAssertEqual(StartupKeyTest(settings).duration, 5)
+        settings.timeoutAction.enabled = false
+        XCTAssertEqual(StartupKeyTest(settings).duration, 1)
+        let data = try JSONEncoder().encode(settings)
+        XCTAssertEqual(try JSONDecoder().decode(MonitorPreferences.self, from: data), settings)
+    }
+
     func testScreenContentProtection() throws {
         var settings = MonitorPreferences()
         XCTAssertFalse(settings.screenContentProtection)
@@ -130,7 +165,7 @@ import Foundation
         settings.timeoutAction = ScriptAction(enabled: true, path: "/tmp/timeout.sh")
         let data = try JSONEncoder().encode(settings)
         var legacy = try JSONSerialization.jsonObject(with: data) as! [String: Any]
-        for key in ["lockAction", "unlockAction", "stopLockScriptOnUnlock", "screenContentProtection"] {
+        for key in ["lockAction", "unlockAction", "stopLockScriptOnUnlock", "screenContentProtection", "triggerKey"] {
             legacy.removeValue(forKey: key)
         }
         let old = try JSONSerialization.data(withJSONObject: legacy)
@@ -739,6 +774,7 @@ func XCTAssertThrowsError<T>(_ expression: @autoclosure () throws -> T) { do { _
         try tests.testConfigurationScopes()
         try tests.testStartupSounds()
         try await tests.testSlowAudioDoesNotBlockShiftSampling()
+        try tests.testStartupKey()
         try tests.testScreenContentProtection()
         try tests.testStartupScreenActions()
         tests.testStartupUnlock()
@@ -777,6 +813,6 @@ func XCTAssertThrowsError<T>(_ expression: @autoclosure () throws -> T) { do { _
         tests.testBrowserCardsEnumerateProfilesWindowsAndGroups()
         tests.testBrowserWindowSourcesPreferExtensionThenAutomationThenAX()
         tests.testExtensionWindowIdentityMatchesOnlyWithinBrowserProcess()
-        print("PASS: 41 configuration, startup, routing, permission, trial, recovery, import, isolation, queue and clipboard checks")
+        print("PASS: 42 configuration, startup, routing, permission, trial, recovery, import, isolation, queue and clipboard checks")
     }
 }
