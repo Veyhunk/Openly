@@ -1,7 +1,7 @@
 import AppKit
 import OSLog
 
-/// Owns the lock-screen cover only. The countdown owns its own windows and input.
+/// Manages the cover until unlock, a matching readiness notification, or timeout.
 @MainActor
 final class StartupScreenCover: NSObject {
     static let shared = StartupScreenCover()
@@ -90,7 +90,7 @@ final class StartupScreenCover: NSObject {
 
     private func coverReady(_ id: String) {
         guard token == id else { return }
-        logger.notice("倒计时黑屏已就绪，移除启动保护遮罩")
+        logger.notice("已收到目标就绪通知，移除启动保护遮罩")
         hide()
     }
 

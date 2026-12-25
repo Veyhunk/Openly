@@ -71,7 +71,7 @@ struct StartupSettingsView: View {
             Section {
                 Toggle("锁屏解锁后提供屏幕内容保护", isOn: draft.screenContentProtection)
             } footer: {
-                Text("启动保护开启时，锁屏后用黑色遮罩覆盖所有显示器。解锁监听为 0 秒且超时动作使用 --slow 或 --slow-test 时，等倒计时黑屏就绪后移除遮罩，最多等待 5 秒。其他情况在确认解锁后移除。")
+                Text("开启启动保护后，锁屏时用黑色遮罩覆盖所有显示器。确认解锁后移除遮罩。若需等待目标就绪，收到通知后移除，最多等待 5 秒。")
                     .foregroundStyle(.secondary)
             }
 
@@ -85,12 +85,8 @@ struct StartupSettingsView: View {
                         verified = nil
                     }
                 }
-                if draft.wrappedValue.timeoutAction.usesCountdown {
-                    let key = draft.wrappedValue.triggerKey
-                    Text(key == .shift ? "关机倒计时中，持续按住 Shift 5 秒可取消。"
-                         : "关机倒计时中，持续按住 \(key.name) 或备用键 Shift 5 秒可取消。")
-                        .foregroundStyle(.secondary)
-                }
+                Text("自定义时，按下要使用的键，松开后再按住完成测试。测试期间不会执行已配置的动作。")
+                    .foregroundStyle(.secondary)
                 if needsKeyTest {
                     Text("请先完成按键测试，再应用更改。").foregroundStyle(.orange)
                 } else if verified == StartupKeyTest(draft.wrappedValue) {
@@ -116,7 +112,7 @@ struct StartupSettingsView: View {
                 StartupActionFields(title: "锁屏时运行", action: draft.lockAction)
                 if draft.wrappedValue.lockAction.enabled && !draft.wrappedValue.lockAction.isApplication {
                     Toggle("解锁后停止本次锁屏脚本", isOn: draft.stopLockScriptOnUnlock)
-                    Text("仅停止 Openly 启动的脚本进程。脚本可用 exec 启动需要随解锁结束的程序。")
+                    Text("仅停止本次由 Openly 启动的锁屏脚本进程。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
